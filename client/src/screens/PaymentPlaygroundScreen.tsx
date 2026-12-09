@@ -34,14 +34,14 @@ export function PaymentPlaygroundScreen({
   onSetupPin,
   onExecutePayment,
 }: PaymentPlaygroundScreenProps) {
-  const [recipientName, setRecipientName] = useState(initialPreset?.recipientName ?? 'Pooja Caters');
-  const [recipientUpi, setRecipientUpi] = useState(initialPreset?.recipientUpi ?? 'poojacaters@okaxis');
-  const [amountInput, setAmountInput] = useState(String(initialPreset?.amountRupees ?? 100));
-  const [note, setNote] = useState(initialPreset?.note ?? 'canteen 2');
+  const [recipientName, setRecipientName] = useState(initialPreset?.recipientName ?? '');
+  const [recipientUpi, setRecipientUpi] = useState(initialPreset?.recipientUpi ?? '');
+  const [amountInput, setAmountInput] = useState(initialPreset ? String(initialPreset.amountRupees) : '');
+  const [note, setNote] = useState(initialPreset?.note ?? '');
   const [merchantCategory, setMerchantCategory] = useState<MerchantCategory>(
-    initialPreset?.merchantCategory ?? 'food'
+    initialPreset?.merchantCategory ?? 'other'
   );
-  const [editingDetails, setEditingDetails] = useState(false);
+  const [editingDetails, setEditingDetails] = useState(!initialPreset);
 
   const [selectedPocketId, setSelectedPocketId] = useState<string>(() => {
     const food = pockets.find((p) => p.name.toLowerCase() === 'food');
@@ -55,6 +55,9 @@ export function PaymentPlaygroundScreen({
       setAmountInput(String(initialPreset.amountRupees));
       setNote(initialPreset.note);
       setMerchantCategory(initialPreset.merchantCategory);
+      setEditingDetails(false);
+    } else {
+      setEditingDetails(true);
     }
   }, [initialPreset]);
 
@@ -157,7 +160,7 @@ export function PaymentPlaygroundScreen({
             </button>
 
             <div className="w-12 h-12 rounded-full bg-dark-secondary-container text-dark-on-secondary-container flex items-center justify-center font-headline text-title-md">
-              <span>{getInitials(recipientName)}</span>
+              <span>{getInitials(recipientName || 'UPI Payee')}</span>
             </div>
 
             {editingDetails ? (
@@ -168,6 +171,7 @@ export function PaymentPlaygroundScreen({
                     type="text"
                     value={recipientName}
                     onChange={(e) => setRecipientName(e.target.value)}
+                    placeholder="Merchant or payee name"
                     className="w-full rounded-DEFAULT bg-dark-surface-container-low border border-dark-outline-variant px-gutter-md py-gutter-xs font-body text-body-md text-dark-on-surface"
                   />
                 </label>
@@ -177,6 +181,7 @@ export function PaymentPlaygroundScreen({
                     type="text"
                     value={recipientUpi}
                     onChange={(e) => setRecipientUpi(e.target.value)}
+                    placeholder="merchant@okaxis"
                     className="w-full rounded-DEFAULT bg-dark-surface-container-low border border-dark-outline-variant px-gutter-md py-gutter-xs font-mono text-mono-md text-dark-on-surface"
                   />
                 </label>

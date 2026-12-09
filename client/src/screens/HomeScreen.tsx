@@ -1,100 +1,27 @@
 import { useState } from 'react';
 import { MaterialIcon } from '../components/MaterialIcon';
-import { ModalDialog } from '../components/ModalDialog';
 import { QRModal } from '../components/QRModal';
 import { formatInrFromPaise } from '../api/client';
-import type { HomeData, ScannedPayeePreset } from '../types/pocketpay';
+import type { HomeData } from '../types/pocketpay';
 
 interface HomeScreenProps {
   data: HomeData;
-  onStartQrPayment: (preset: ScannedPayeePreset) => void;
+  flashlightOn: boolean;
+  onToggleFlashlight: () => void;
+  onOpenScanner: () => void;
   onOpenPocket: (pocketId: string) => void;
 }
 
-const QR_PRESETS: ScannedPayeePreset[] = [
-  {
-    recipientName: 'Pooja Caters',
-    recipientUpi: 'poojacaters@okaxis',
-    amountRupees: 100,
-    note: 'canteen 2',
-    merchantCategory: 'food',
-  },
-  {
-    recipientName: 'UrbanKart Online',
-    recipientUpi: 'urbankart@okhdfcbank',
-    amountRupees: 499,
-    note: 'Online shopping order',
-    merchantCategory: 'online_shopping',
-  },
-  {
-    recipientName: 'Metro Transit',
-    recipientUpi: 'metro@okaxis',
-    amountRupees: 150,
-    note: 'Card top-up',
-    merchantCategory: 'travel',
-  },
-  {
-    recipientName: 'Bescom Power',
-    recipientUpi: 'bescom@okicici',
-    amountRupees: 850,
-    note: 'Monthly electricity bill',
-    merchantCategory: 'bills',
-  },
-];
-
-function parseUpiUri(raw: string): ScannedPayeePreset | null {
-  try {
-    const trimmed = raw.trim();
-    if (!trimmed) return null;
-    if (trimmed.startsWith('upi://')) {
-      const url = new URL(trimmed);
-      const pa = url.searchParams.get('pa') || 'merchant@okaxis';
-      const pn = url.searchParams.get('pn') || pa.split('@')[0];
-      const am = Number(url.searchParams.get('am') || '100');
-      const tn = url.searchParams.get('tn') || 'QR Payment';
-      return {
-        recipientName: pn,
-        recipientUpi: pa,
-        amountRupees: Number.isFinite(am) && am > 0 ? am : 100,
-        note: tn,
-        merchantCategory: 'other',
-      };
-    }
-    if (trimmed.includes('@')) {
-      return {
-        recipientName: trimmed.split('@')[0],
-        recipientUpi: trimmed,
-        amountRupees: 100,
-        note: 'QR Payment',
-        merchantCategory: 'other',
-      };
-    }
-    return null;
-  } catch {
-    return null;
-  }
-}
-
-export function HomeScreen({ data, onStartQrPayment, onOpenPocket }: HomeScreenProps) {
+export function HomeScreen({
+  data,
+  flashlightOn,
+  onToggleFlashlight,
+  onOpenScanner,
+  onOpenPocket,
+}: HomeScreenProps) {
   const [balanceVisible, setBalanceVisible] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(true);
-  const [flashlightOn, setFlashlightOn] = useState(false);
   const [myQrOpen, setMyQrOpen] = useState(false);
-  const [scannerOpen, setScannerOpen] = useState(false);
-  const [qrInput, setQrInput] = useState('');
-  const [qrError, setQrError] = useState<string | null>(null);
-
-  const handleParseCustomQr = () => {
-    const parsed = parseUpiUri(qrInput);
-    if (!parsed) {
-      setQrError('Enter a valid upi://pay?... link or UPI ID (e.g., shop@okaxis).');
-      return;
-    }
-    setQrError(null);
-    setScannerOpen(false);
-    setQrInput('');
-    onStartQrPayment(parsed);
-  };
 
   return (
     <>
@@ -111,7 +38,7 @@ export function HomeScreen({ data, onStartQrPayment, onOpenPocket }: HomeScreenP
             type="button"
             aria-label={flashlightOn ? 'Turn flashlight off' : 'Turn flashlight on'}
             aria-pressed={flashlightOn}
-            onClick={() => setFlashlightOn((v) => !v)}
+            onClick={onToggleFlashlight}
             className={`p-1.5 rounded-full transition-colors ${
               flashlightOn
                 ? 'bg-dark-secondary-container text-dark-primary'
@@ -124,13 +51,13 @@ export function HomeScreen({ data, onStartQrPayment, onOpenPocket }: HomeScreenP
 
         <button
           type="button"
-          onClick={() => setScannerOpen(true)}
+          onClick={onOpenScanner}
           className="w-52 h-52 rounded-lg border-2 border-dark-primary bg-dark-surface-container-low flex flex-col items-center justify-center gap-gutter-sm transition-transform duration-state-change ease-state-change active:scale-95 hover:bg-dark-surface-container"
         >
           <MaterialIcon name="qr_code_scanner" className="text-display-lg-mobile text-dark-primary" />
           <span className="font-headline text-headline-md text-dark-on-surface">Scan</span>
-          <span className="font-body text-label-md text-dark-on-surface-variant">
-            Tap to simulate QR pay
+          <span className="font-body text-label-md text-dark-on-surface-variant text-center px-2">
+            Tap to open camera &amp; scan QR
           </span>
         </button>
 
@@ -236,70 +163,6 @@ export function HomeScreen({ data, onStartQrPayment, onOpenPocket }: HomeScreenP
         upiHandle={data.user.upiHandle}
         qrPayload={data.qrPayload}
       />
-
-      {/* Simulated QR Scanner / Picker Modal */}
-      <ModalDialog
-        open={scannerOpen}
-        onClose={() => setScannerOpen(false)}
-        titleId="qr-scanner-title"
-        title="Scan UPI QR (Sandbox)"
-        subtitle="Pick a sample merchant QR or paste a UPI link"
-        variant="sheet"
-      >
-        <div className="flex flex-col gap-gutter-md">
-          <div className="flex flex-col gap-gutter-sm">
-            <span className="font-label text-label-md text-dark-on-surface-variant">
-              SAMPLE BHARATQR / UPI CODES
-            </span>
-            {QR_PRESETS.map((preset) => (
-              <button
-                key={preset.recipientUpi}
-                type="button"
-                onClick={() => {
-                  setScannerOpen(false);
-                  onStartQrPayment(preset);
-                }}
-                className="w-full rounded-md bg-dark-surface-container-low border border-dark-outline-variant px-gutter-lg py-gutter-md flex items-center justify-between text-left hover:border-dark-primary transition-colors"
-              >
-                <div className="flex flex-col">
-                  <span className="font-headline text-title-md text-dark-on-surface">
-                    {preset.recipientName}
-                  </span>
-                  <span className="font-mono text-mono-md text-dark-on-surface-variant">
-                    {preset.recipientUpi}
-                  </span>
-                </div>
-                <span className="font-headline text-title-md text-dark-primary tabular-nums">
-                  ₹{preset.amountRupees}
-                </span>
-              </button>
-            ))}
-          </div>
-
-          <div className="border-t border-dark-outline-variant pt-gutter-md flex flex-col gap-gutter-sm">
-            <label className="flex flex-col gap-gutter-xs">
-              <span className="font-label text-label-md text-dark-on-surface">
-                Or paste UPI URI / VPA
-              </span>
-              <input
-                type="text"
-                value={qrInput}
-                onChange={(e) => setQrInput(e.target.value)}
-                placeholder="upi://pay?pa=cafe@okaxis&pn=Cafe&am=120"
-                className="w-full rounded-DEFAULT bg-dark-surface-container-low border border-dark-outline-variant px-gutter-md py-gutter-sm font-mono text-mono-md text-dark-on-surface focus:border-dark-primary focus:outline-none"
-              />
-            </label>
-            {qrError && <p className="text-label-md text-dark-error">{qrError}</p>}
-            <button
-              type="button"
-              onClick={handleParseCustomQr}
-              className="w-full py-gutter-md rounded-full bg-dark-primary text-dark-on-primary font-label text-label-lg hover:bg-dark-primary-container"
-            >
-              Continue to Pocket Selection
-            </button>
-          </div>
-        </div>
-      </ModalDialog>
     </>
   );
 }

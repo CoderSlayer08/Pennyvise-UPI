@@ -12,6 +12,7 @@ interface AppShellProps {
   combinedPocketBalance?: number;
   variant?: 'default' | 'wallet';
   onOpenPocketInfo?: () => void;
+  onOpenScanner?: () => void;
   children: ReactNode;
 }
 
@@ -22,6 +23,7 @@ export function AppShell({
   combinedPocketBalance = 0,
   variant = 'default',
   onOpenPocketInfo,
+  onOpenScanner,
   children,
 }: AppShellProps) {
   const [menuOpen, setMenuOpen] = useState(false);
@@ -114,7 +116,7 @@ export function AppShell({
 
           <button
             type="button"
-            onClick={() => onNavigate('pay')}
+            onClick={() => (onOpenScanner ? onOpenScanner() : onNavigate('pay'))}
             aria-label="Scan and Pay"
             className="-mt-8 w-14 h-14 rounded-full bg-dark-primary text-dark-on-primary flex items-center justify-center shadow-lg border-4 border-dark-surface transition-transform duration-state-change ease-state-change active:scale-95 hover:bg-dark-primary-container"
           >

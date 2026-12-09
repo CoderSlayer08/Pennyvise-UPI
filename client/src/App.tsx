@@ -3,6 +3,7 @@ import { api } from './api/client';
 import { AppShell, type ActiveRoute } from './components/AppShell';
 import { CreatePocketModal } from './components/CreatePocketModal';
 import { ModalDialog } from './components/ModalDialog';
+import { QrScannerModal } from './components/QrScannerModal';
 import { HomeScreen } from './screens/HomeScreen';
 import { WalletScreen } from './screens/WalletScreen';
 import { PocketDetailScreen } from './screens/PocketDetailScreen';
@@ -30,6 +31,8 @@ export function App() {
 
   const [createPocketOpen, setCreatePocketOpen] = useState(false);
   const [pocketInfoOpen, setPocketInfoOpen] = useState(false);
+  const [scannerOpen, setScannerOpen] = useState(false);
+  const [flashlightOn, setFlashlightOn] = useState(false);
 
   const refreshHome = useCallback(async () => {
     try {
@@ -160,14 +163,14 @@ export function App() {
       combinedPocketBalance={homeData.combinedPocketBalance}
       variant={route === 'wallet' ? 'wallet' : 'default'}
       onOpenPocketInfo={() => setPocketInfoOpen(true)}
+      onOpenScanner={() => setScannerOpen(true)}
     >
       {route === 'home' && (
         <HomeScreen
           data={homeData}
-          onStartQrPayment={(preset) => {
-            setPayPreset(preset);
-            setRoute('pay');
-          }}
+          flashlightOn={flashlightOn}
+          onToggleFlashlight={() => setFlashlightOn((v) => !v)}
+          onOpenScanner={() => setScannerOpen(true)}
           onOpenPocket={openPocketDetail}
         />
       )}
@@ -228,6 +231,21 @@ export function App() {
           Your money isn&apos;t physically locked into separate accounts — it stays in your main wallet. Pockets act as weekly or monthly spending limits so every UPI payment or logged cash expense shows what&apos;s left in that category.
         </p>
       </ModalDialog>
+
+      <QrScannerModal
+        open={scannerOpen}
+        initialFlashlightOn={flashlightOn}
+        onFlashlightChange={setFlashlightOn}
+        onClose={() => setScannerOpen(false)}
+        onScanned={(preset) => {
+          setPayPreset(preset);
+          setRoute('pay');
+        }}
+        onManualPay={() => {
+          setPayPreset(null);
+          setRoute('pay');
+        }}
+      />
     </AppShell>
   );
 }
