@@ -55,7 +55,7 @@ export function PocketDetailScreen({
 
   return (
     <div className="min-h-screen bg-dark-background text-dark-on-surface flex justify-center">
-      <div className="min-h-screen w-full max-w-[390px] bg-dark-surface flex flex-col justify-between pb-gutter-xl sm:border-x sm:border-dark-outline-variant/60">
+      <div className="min-h-screen w-full max-w-[390px] bg-gradient-to-br from-dark-surface-container-lowest via-dark-surface to-dark-secondary-container/25 flex flex-col justify-between pb-gutter-xl sm:border-x sm:border-dark-outline-variant/60">
         {/* Contextual Header */}
         <header className="px-page-margin pt-gutter-lg pb-gutter-md flex items-center justify-between">
           <button
@@ -117,11 +117,11 @@ export function PocketDetailScreen({
             </div>
 
             {transactions.length === 0 ? (
-              <div className="rounded-md bg-dark-surface-container-lowest border border-dark-outline-variant p-gutter-lg text-center text-body-md text-dark-on-surface-variant">
+              <div className="rounded-md bg-dark-surface-container-low/80 border border-dark-outline-variant/60 p-gutter-lg text-center text-body-md text-dark-on-surface-variant">
                 No expenses recorded in {pocket.name} for this period yet.
               </div>
             ) : (
-              <ul className="w-full divide-y divide-dark-outline-variant rounded-md bg-dark-surface-container-lowest border border-dark-outline-variant">
+              <ul className="w-full divide-y divide-dark-outline-variant/60 rounded-md bg-dark-surface-container-low/80 border border-dark-outline-variant/60">
                 {transactions.map((tx) => (
                   <li
                     key={tx.id}

@@ -25,11 +25,13 @@ export function HomeScreen({
 
   return (
     <>
-      {/* Hero Scan QR Viewfinder (Matches home_screen.html) */}
+      {/* Hero Scan QR Viewfinder (Matches new Home UI) */}
       <section
         aria-label="Scan and Pay QR"
-        className={`rounded-xl bg-dark-surface-container-lowest text-dark-on-surface border p-gutter-xl flex flex-col items-center justify-center gap-gutter-lg relative overflow-hidden transition-colors ${
-          flashlightOn ? 'border-dark-primary shadow-[0_0_24px_rgba(242,202,80,0.16)]' : 'border-dark-outline-variant'
+        className={`rounded-xl bg-dark-surface-container-low/80 text-dark-on-surface border p-gutter-xl flex flex-col items-center justify-center gap-gutter-lg relative overflow-hidden transition-colors ${
+          flashlightOn
+            ? 'border-dark-primary shadow-[0_0_24px_rgba(189,194,255,0.2)]'
+            : 'border-dark-outline-variant/60'
         }`}
       >
         <div className="w-full flex items-center justify-between">
@@ -52,13 +54,15 @@ export function HomeScreen({
         <button
           type="button"
           onClick={onOpenScanner}
-          className="w-52 h-52 rounded-lg border-2 border-dark-primary bg-dark-surface-container-low flex flex-col items-center justify-center gap-gutter-sm transition-transform duration-state-change ease-state-change active:scale-95 hover:bg-dark-surface-container"
+          className="p-0.5 rounded-lg bg-gradient-to-br from-dark-primary to-dark-secondary transition-transform duration-state-change ease-state-change active:scale-95 hover:brightness-105"
         >
-          <MaterialIcon name="qr_code_scanner" className="text-display-lg-mobile text-dark-primary" />
-          <span className="font-headline text-headline-md text-dark-on-surface">Scan</span>
-          <span className="font-body text-label-md text-dark-on-surface-variant text-center px-2">
-            Tap to open camera &amp; scan QR
-          </span>
+          <div className="w-52 h-52 rounded-lg bg-dark-surface-container-lowest flex flex-col items-center justify-center gap-gutter-sm">
+            <MaterialIcon name="qr_code_scanner" className="text-display-lg-mobile text-dark-primary" />
+            <span className="font-headline text-headline-md text-dark-on-surface">Scan</span>
+            <span className="font-body text-label-md text-dark-on-surface-variant text-center px-2">
+              Tap to open camera &amp; scan QR
+            </span>
+          </div>
         </button>
 
         <p className="font-body text-body-md text-dark-on-surface-variant text-center text-pretty">
@@ -72,9 +76,9 @@ export function HomeScreen({
         <button
           type="button"
           onClick={() => setMyQrOpen(true)}
-          className="col-span-5 rounded-md bg-dark-surface-container-lowest border border-dark-outline-variant p-gutter-lg flex flex-col items-center justify-center gap-gutter-sm transition-colors duration-state-change ease-state-change hover:bg-dark-surface-container-low"
+          className="col-span-5 rounded-md bg-dark-surface-container-low/80 border border-dark-outline-variant/60 p-gutter-lg flex flex-col items-center justify-center gap-gutter-sm transition-colors duration-state-change ease-state-change hover:bg-dark-surface-container"
         >
-          <div className="w-12 h-12 rounded-DEFAULT bg-dark-secondary-container text-dark-on-secondary-container flex items-center justify-center">
+          <div className="w-12 h-12 rounded-DEFAULT bg-dark-secondary-container/70 text-dark-on-secondary-container flex items-center justify-center">
             <MaterialIcon name="qr_code_2" className="text-headline-md" />
           </div>
           <span className="font-label text-label-lg text-dark-on-surface">Your QR</span>
@@ -86,7 +90,7 @@ export function HomeScreen({
             type="button"
             onClick={() => setBalanceVisible((v) => !v)}
             aria-expanded={balanceVisible}
-            className="w-full flex items-center justify-between gap-gutter-sm px-gutter-lg py-gutter-md rounded-full bg-dark-secondary-container text-dark-on-secondary-container font-label text-label-lg transition-colors duration-state-change ease-state-change hover:brightness-110"
+            className="w-full flex items-center justify-between gap-gutter-sm px-gutter-lg py-gutter-md rounded-full bg-gradient-to-r from-dark-on-primary to-dark-secondary-container text-dark-on-secondary-container font-label text-label-lg border border-dark-outline-variant/50 transition-opacity duration-state-change ease-state-change hover:opacity-90"
           >
             <div className="flex items-center gap-gutter-sm min-w-0">
               <MaterialIcon name="account_balance" className="text-title-md shrink-0" />
@@ -101,7 +105,7 @@ export function HomeScreen({
             type="button"
             onClick={() => setHistoryOpen((v) => !v)}
             aria-expanded={historyOpen}
-            className="w-full flex items-center justify-between px-gutter-lg py-gutter-md rounded-md bg-dark-surface-container-lowest border border-dark-outline-variant text-dark-on-surface transition-colors duration-state-change ease-state-change hover:bg-dark-surface-container-low"
+            className="w-full flex items-center justify-between px-gutter-lg py-gutter-md rounded-full bg-dark-surface-container-low/80 border border-dark-outline-variant/60 text-dark-on-surface transition-colors duration-state-change ease-state-change hover:bg-dark-surface-container"
           >
             <div className="flex items-center gap-gutter-sm">
               <MaterialIcon name="history" className="text-title-md text-dark-primary" />
@@ -123,11 +127,11 @@ export function HomeScreen({
           </div>
 
           {data.recentTransactions.length === 0 ? (
-            <div className="rounded-md bg-dark-surface-container-lowest border border-dark-outline-variant p-gutter-lg text-center text-body-md text-dark-on-surface-variant">
+            <div className="rounded-md bg-dark-surface-container-low/80 border border-dark-outline-variant/60 p-gutter-lg text-center text-body-md text-dark-on-surface-variant">
               No transactions yet. Tap Scan to try a sandbox pocket payment.
             </div>
           ) : (
-            <ul className="w-full divide-y divide-dark-outline-variant rounded-md bg-dark-surface-container-lowest border border-dark-outline-variant">
+            <ul className="w-full divide-y divide-dark-outline-variant/60 rounded-md bg-dark-surface-container-low/80 border border-dark-outline-variant/60">
               {data.recentTransactions.slice(0, 5).map((tx) => (
                 <li key={tx.id}>
                   <button

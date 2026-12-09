@@ -12,7 +12,6 @@ interface AppShellProps {
   combinedPocketBalance?: number;
   variant?: 'default' | 'wallet';
   onOpenPocketInfo?: () => void;
-  onOpenScanner?: () => void;
   children: ReactNode;
 }
 
@@ -23,7 +22,6 @@ export function AppShell({
   combinedPocketBalance = 0,
   variant = 'default',
   onOpenPocketInfo,
-  onOpenScanner,
   children,
 }: AppShellProps) {
   const [menuOpen, setMenuOpen] = useState(false);
@@ -31,7 +29,7 @@ export function AppShell({
 
   return (
     <div className="min-h-screen bg-dark-background text-dark-on-surface flex justify-center">
-      <div className="min-h-screen w-full max-w-[390px] bg-dark-surface flex flex-col justify-between pb-24 sm:border-x sm:border-dark-outline-variant/60 relative">
+      <div className="min-h-screen w-full max-w-[390px] bg-gradient-to-br from-dark-surface-container-lowest via-dark-surface to-dark-secondary-container/25 flex flex-col justify-between pb-24 sm:border-x sm:border-dark-outline-variant/60 relative">
         {/* Top App Ribbon */}
         <header className="px-page-margin pt-gutter-lg pb-gutter-md flex items-center justify-between">
           <button
@@ -91,73 +89,66 @@ export function AppShell({
         {/* Main Screen Content */}
         <main className="px-page-margin flex-1 flex flex-col gap-gutter-xl">{children}</main>
 
-        {/* Bottom Navigation Bar (Matches supplied reference shell) */}
+        {/* Floating Pill Bottom Navigation Bar (Wallet, Insights, Profile — no QR button) */}
         <nav
           aria-label="Primary navigation"
-          className="fixed bottom-0 left-1/2 -translate-x-1/2 w-full max-w-[390px] bg-dark-surface-container-lowest border-t border-dark-outline-variant px-gutter-lg py-gutter-sm flex items-center justify-between z-30"
+          className="fixed bottom-0 left-1/2 -translate-x-1/2 w-full max-w-[390px] px-page-margin pb-gutter-md z-30"
         >
-          <button
-            type="button"
-            onClick={() => onNavigate('wallet')}
-            aria-current={route === 'wallet' || route === 'pocket-detail' ? 'page' : undefined}
-            className={`flex flex-col items-center gap-gutter-xs px-gutter-sm py-gutter-xs transition-colors duration-state-change ${
-              route === 'wallet' || route === 'pocket-detail'
-                ? 'text-dark-primary'
-                : 'text-dark-on-surface-variant hover:text-dark-primary'
-            }`}
-          >
-            <MaterialIcon
-              name="account_balance_wallet"
-              filled={route === 'wallet' || route === 'pocket-detail'}
-              className="text-headline-md"
-            />
-            <span className="font-label text-label-md">Wallet</span>
-          </button>
+          <div className="w-full rounded-xl bg-dark-surface-container-low/95 border border-dark-outline-variant/70 px-gutter-lg py-gutter-sm flex items-center justify-around shadow-lg">
+            <button
+              type="button"
+              onClick={() => onNavigate('wallet')}
+              aria-current={route === 'wallet' || route === 'pocket-detail' ? 'page' : undefined}
+              className={`flex flex-col items-center gap-gutter-xs px-gutter-sm py-gutter-xs transition-colors duration-state-change ${
+                route === 'wallet' || route === 'pocket-detail'
+                  ? 'text-dark-primary'
+                  : 'text-dark-on-surface-variant hover:text-dark-primary'
+              }`}
+            >
+              <MaterialIcon
+                name="account_balance_wallet"
+                filled={route === 'wallet' || route === 'pocket-detail'}
+                className="text-headline-md"
+              />
+              <span className="font-label text-label-md">Wallet</span>
+            </button>
 
-          <button
-            type="button"
-            onClick={() => (onOpenScanner ? onOpenScanner() : onNavigate('pay'))}
-            aria-label="Scan and Pay"
-            className="-mt-8 w-14 h-14 rounded-full bg-dark-primary text-dark-on-primary flex items-center justify-center shadow-lg border-4 border-dark-surface transition-transform duration-state-change ease-state-change active:scale-95 hover:bg-dark-primary-container"
-          >
-            <MaterialIcon name="qr_code_scanner" className="text-headline-lg" />
-          </button>
+            <button
+              type="button"
+              onClick={() => onNavigate('insights')}
+              aria-current={route === 'insights' ? 'page' : undefined}
+              className={`flex flex-col items-center gap-gutter-xs px-gutter-sm py-gutter-xs transition-colors duration-state-change ${
+                route === 'insights'
+                  ? 'text-dark-primary'
+                  : 'text-dark-on-surface-variant hover:text-dark-primary'
+              }`}
+            >
+              <MaterialIcon
+                name="bar_chart"
+                filled={route === 'insights'}
+                className="text-headline-md"
+              />
+              <span className="font-label text-label-md">Insights</span>
+            </button>
 
-          <button
-            type="button"
-            onClick={() => onNavigate('insights')}
-            aria-current={route === 'insights' ? 'page' : undefined}
-            className={`flex flex-col items-center gap-gutter-xs px-gutter-sm py-gutter-xs transition-colors duration-state-change ${
-              route === 'insights'
-                ? 'text-dark-primary'
-                : 'text-dark-on-surface-variant hover:text-dark-primary'
-            }`}
-          >
-            <MaterialIcon
-              name="bar_chart"
-              filled={route === 'insights'}
-              className="text-headline-md"
-            />
-            <span className="font-label text-label-md">Insights</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => onNavigate('profile')}
-            aria-current={route === 'profile' ? 'page' : undefined}
-            className={`flex flex-col items-center gap-gutter-xs px-gutter-sm py-gutter-xs transition-colors duration-state-change ${
-              route === 'profile'
-                ? 'text-dark-primary'
-                : 'text-dark-on-surface-variant hover:text-dark-primary'
-            }`}
-          >
-            <MaterialIcon
-              name="person"
-              filled={route === 'profile'}
-              className="text-headline-md"
-            />
-            <span className="font-label text-label-md">Profile</span>
-          </button>
+            <button
+              type="button"
+              onClick={() => onNavigate('profile')}
+              aria-current={route === 'profile' ? 'page' : undefined}
+              className={`flex flex-col items-center gap-gutter-xs px-gutter-sm py-gutter-xs transition-colors duration-state-change ${
+                route === 'profile'
+                  ? 'text-dark-primary'
+                  : 'text-dark-on-surface-variant hover:text-dark-primary'
+              }`}
+            >
+              <MaterialIcon
+                name="person"
+                filled={route === 'profile'}
+                className="text-headline-md"
+              />
+              <span className="font-label text-label-md">Profile</span>
+            </button>
+          </div>
         </nav>
 
         {/* Navigation Menu Dialog */}

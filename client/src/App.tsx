@@ -163,7 +163,6 @@ export function App() {
       combinedPocketBalance={homeData.combinedPocketBalance}
       variant={route === 'wallet' ? 'wallet' : 'default'}
       onOpenPocketInfo={() => setPocketInfoOpen(true)}
-      onOpenScanner={() => setScannerOpen(true)}
     >
       {route === 'home' && (
         <HomeScreen

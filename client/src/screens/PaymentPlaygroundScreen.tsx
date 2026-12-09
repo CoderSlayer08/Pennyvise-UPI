@@ -128,7 +128,7 @@ export function PaymentPlaygroundScreen({
 
   return (
     <div className="min-h-screen bg-dark-background text-dark-on-surface flex justify-center relative">
-      <div className="min-h-screen w-full max-w-[390px] bg-dark-surface flex flex-col justify-between pb-gutter-xl sm:border-x sm:border-dark-outline-variant/60">
+      <div className="min-h-screen w-full max-w-[390px] bg-gradient-to-br from-dark-surface-container-lowest via-dark-surface to-dark-secondary-container/25 flex flex-col justify-between pb-gutter-xl sm:border-x sm:border-dark-outline-variant/60">
         {/* Contextual Header */}
         <header className="px-page-margin pt-gutter-lg pb-gutter-md flex items-center justify-between">
           <button
