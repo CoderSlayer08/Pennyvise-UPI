@@ -28,6 +28,7 @@ export function App() {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [loggedOut, setLoggedOut] = useState(false);
   const [accountHint, setAccountHint] = useState<SessionAccountHint | null>(null);
+  const [savedAccounts, setSavedAccounts] = useState<SessionAccountHint[]>([]);
 
   const [selectedPocketId, setSelectedPocketId] = useState<string | null>(null);
   const [pocketDetail, setPocketDetail] = useState<{ pocket: Pocket; transactions: Transaction[] } | null>(null);
@@ -47,7 +48,10 @@ export function App() {
     } catch (err) {
       if (err instanceof ApiError && (err.status === 401 || err.code === 'LOGGED_OUT')) {
         const status = await api.getAuthStatus().catch(() => null);
-        if (status) setAccountHint(status.accountHint);
+        if (status) {
+          setAccountHint(status.accountHint);
+          setSavedAccounts(status.accounts ?? []);
+        }
         setHomeData(null);
         setLoggedOut(true);
         setLoadError(null);
@@ -110,8 +114,15 @@ export function App() {
     return (
       <LoginScreen
         accountHint={accountHint}
+        accounts={savedAccounts}
         onLogin={async (input) => {
           await api.login(input);
+          setLoading(true);
+          setRoute('home');
+          await refreshHome();
+        }}
+        onRegister={async (input) => {
+          await api.registerAccount(input);
           setLoading(true);
           setRoute('home');
           await refreshHome();
@@ -236,6 +247,7 @@ export function App() {
           onLogout={async () => {
             const status = await api.logout();
             setAccountHint(status.accountHint);
+            setSavedAccounts(status.accounts ?? []);
             setScannerOpen(false);
             setCreatePocketOpen(false);
             setPocketInfoOpen(false);

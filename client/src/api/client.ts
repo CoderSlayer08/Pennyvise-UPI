@@ -56,11 +56,28 @@ export const api = {
     return request<SessionStatus>('/api/auth/logout', { method: 'POST' });
   },
 
-  login(input: { identifier?: string; paymentPin?: string }): Promise<{
+  login(input: { userId?: string; identifier?: string; paymentPin?: string }): Promise<{
     authenticated: boolean;
     user: UserProfile;
   }> {
     return request('/api/auth/login', {
+      method: 'POST',
+      body: JSON.stringify(input),
+    });
+  },
+
+  registerAccount(input: {
+    fullName: string;
+    phoneNumber: string;
+    email: string;
+    upiHandle?: string;
+    defaultCycle?: BudgetCycle;
+    paymentPin?: string;
+  }): Promise<{
+    authenticated: boolean;
+    user: UserProfile;
+  }> {
+    return request('/api/auth/register', {
       method: 'POST',
       body: JSON.stringify(input),
     });

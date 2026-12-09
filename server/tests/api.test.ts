@@ -356,6 +356,68 @@ test('Session logout blocks protected endpoints and login restores session with 
     const restoredHome = await jsonReq<{ pockets: unknown[] }>(`${srv.baseUrl}/home`);
     assert.equal(restoredHome.status, 200);
     assert.ok(restoredHome.data.pockets.length >= 3);
+
+    // Create a second account while signed out (or as a new user)
+    await jsonReq(`${srv.baseUrl}/auth/logout`, { method: 'POST' });
+
+    const created = await jsonReq<{
+      authenticated: boolean;
+      user: { id: string; fullName: string; upiHandle: string; hasPaymentPin: boolean };
+    }>(`${srv.baseUrl}/auth/register`, {
+      method: 'POST',
+      body: JSON.stringify({
+        fullName: 'Priya Patel',
+        phoneNumber: '+91 98111 22334',
+        email: 'priya@pennyvise.demo',
+        defaultCycle: 'weekly',
+        paymentPin: '7890',
+      }),
+    });
+    assert.equal(created.status, 201);
+    assert.equal(created.data.authenticated, true);
+    assert.equal(created.data.user.upiHandle, 'priya.patel@okpennyvise');
+    assert.equal(created.data.user.hasPaymentPin, true);
+
+    // Duplicate registration must return 409
+    const duplicate = await jsonReq<{ error: string }>(`${srv.baseUrl}/auth/register`, {
+      method: 'POST',
+      body: JSON.stringify({
+        fullName: 'Priya Duplicate',
+        phoneNumber: '+91 98111 22334',
+        email: 'other@pennyvise.demo',
+      }),
+    });
+    assert.equal(duplicate.status, 409);
+
+    // New user has isolated pockets and zero transactions
+    const priyaHome = await jsonReq<{
+      user: { fullName: string };
+      pockets: unknown[];
+      recentTransactions: unknown[];
+    }>(`${srv.baseUrl}/home`);
+    assert.equal(priyaHome.status, 200);
+    assert.equal(priyaHome.data.user.fullName, 'Priya Patel');
+    assert.equal(priyaHome.data.pockets.length, 2);
+    assert.equal(priyaHome.data.recentTransactions.length, 0);
+
+    // Log out and verify both accounts appear in auth status & switching back to Aarav works
+    const statusAfterLogout = await jsonReq<{
+      authenticated: boolean;
+      accounts: Array<{ upiHandle: string }>;
+    }>(`${srv.baseUrl}/auth/logout`, { method: 'POST' });
+    assert.equal(statusAfterLogout.status, 200);
+    assert.equal(statusAfterLogout.data.authenticated, false);
+    assert.equal(statusAfterLogout.data.accounts.length, 2);
+
+    const switchBack = await jsonReq<{ authenticated: boolean; user: { fullName: string } }>(
+      `${srv.baseUrl}/auth/login`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ identifier: 'aarav.sharma@okpennyvise', paymentPin: '4321' }),
+      }
+    );
+    assert.equal(switchBack.status, 200);
+    assert.equal(switchBack.data.user.fullName, 'Aarav Sharma');
   } finally {
     await srv.close();
   }

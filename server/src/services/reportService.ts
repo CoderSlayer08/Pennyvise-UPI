@@ -43,7 +43,7 @@ export class ReportService {
     reportType: 'monthly' | 'quarterly',
     now: Date = new Date()
   ): Omit<EmailReportRecord, 'id' | 'sentAt' | 'createdAt'> {
-    const user = this.profileService.getActiveUser();
+    const user = this.profileService.getUserById(userId);
     const insights = this.insightsService.getInsights(userId, reportType, now);
     const chartSvg = buildSimplifiedChartSvg(insights);
     const recommendations = buildRecommendations(insights);
@@ -75,7 +75,7 @@ export class ReportService {
     reportType: 'monthly' | 'quarterly',
     now: Date = new Date()
   ): Promise<EmailReportRecord> {
-    const user = this.profileService.getActiveUser();
+    const user = this.profileService.getUserById(userId);
     const preview = this.previewReport(userId, reportType, now);
     const createdAt = new Date().toISOString();
 

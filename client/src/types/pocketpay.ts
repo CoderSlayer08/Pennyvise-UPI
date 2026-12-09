@@ -142,13 +142,16 @@ export interface ScannedPayeePreset {
 }
 
 export interface SessionAccountHint {
+  id: string;
   fullName: string;
   upiHandle: string;
   phoneNumber: string;
+  email: string;
   hasPaymentPin: boolean;
 }
 
 export interface SessionStatus {
   authenticated: boolean;
   accountHint: SessionAccountHint;
+  accounts: SessionAccountHint[];
 }

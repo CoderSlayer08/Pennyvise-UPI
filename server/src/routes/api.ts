@@ -60,8 +60,26 @@ const paymentPinSchema = z.object({
 });
 
 const loginSchema = z.object({
+  userId: z.string().trim().min(1).max(80).optional(),
   identifier: z.string().trim().max(120).optional(),
   paymentPin: z.string().regex(/^(\d{4}|\d{6})$/, 'PIN must be 4 or 6 digits').optional(),
+});
+
+const registerSchema = z.object({
+  fullName: z.string().trim().min(1, 'Full name is required').max(80),
+  phoneNumber: z.string().trim().min(6, 'Enter a valid phone number').max(24),
+  email: z.string().trim().email('Enter a valid email address'),
+  upiHandle: z
+    .string()
+    .trim()
+    .max(64)
+    .refine((v) => v === '' || v.includes('@'), 'UPI ID must include @ (e.g., name@okpennyvise)')
+    .optional(),
+  defaultCycle: z.enum(['weekly', 'monthly']).default('monthly'),
+  paymentPin: z
+    .string()
+    .regex(/^(\d{4}|\d{6})$/, 'Payment PIN must be 4 or 6 digits')
+    .optional(),
 });
 
 const updateProfileSchema = z.object({
@@ -107,6 +125,21 @@ export function createApiRouter(services: ApiServices): Router {
     } catch (err) {
       const code = (err as { statusCode?: number }).statusCode ?? 401;
       res.status(code).json({ error: err instanceof Error ? err.message : 'Unable to sign in' });
+    }
+  });
+
+  router.post('/auth/register', (req: Request, res: Response) => {
+    const parsed = registerSchema.safeParse(req.body ?? {});
+    if (!parsed.success) {
+      res.status(400).json({ error: 'Invalid account registration details', details: parsed.error.flatten() });
+      return;
+    }
+    try {
+      const user = services.profileService.registerAccount(parsed.data);
+      res.status(201).json({ authenticated: true, user });
+    } catch (err) {
+      const code = (err as { statusCode?: number }).statusCode ?? 400;
+      res.status(code).json({ error: err instanceof Error ? err.message : 'Unable to create account' });
     }
   });
 
