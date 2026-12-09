@@ -1,0 +1,22 @@
+# Dependencies
+node_modules/
+client/node_modules/
+server/node_modules/
+
+# Build outputs
+dist/
+client/dist/
+server/dist/
+
+# Environment & local runtime database
+.env
+.env.local
+server/data/
+*.db
+*.db-shm
+*.db-wal
+
+# Logs & OS files
+*.log
+.DS_Store
+Thumbs.db
