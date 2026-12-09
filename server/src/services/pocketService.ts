@@ -163,4 +163,16 @@ export class PocketService {
 
     return this.listPockets(userId).find((p) => p.id === pocketId) ?? null;
   }
+
+  deletePocket(userId: string, pocketId: string): boolean {
+    const updatedAt = new Date().toISOString();
+    const res = this.db
+      .prepare(`
+        UPDATE pockets
+        SET is_archived = 1, updated_at = ?
+        WHERE id = ? AND user_id = ? AND is_archived = 0
+      `)
+      .run(updatedAt, pocketId, userId);
+    return Number(res.changes) > 0;
+  }
 }

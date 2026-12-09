@@ -49,9 +49,14 @@ const paymentSchema = z.object({
   merchantCategory: z
     .enum(['food', 'rent', 'bills', 'online_shopping', 'travel', 'other'])
     .default('other'),
-  authMethod: z.enum(['webauthn', 'device_lock_demo']).default('device_lock_demo'),
+  paymentPin: z.string().regex(/^(\d{4}|\d{6})$/, 'Enter your 4 or 6 digit payment PIN'),
   idempotencyKey: z.string().trim().min(8).max(128),
   note: z.string().trim().max(120).optional(),
+});
+
+const paymentPinSchema = z.object({
+  currentPin: z.string().regex(/^(\d{4}|\d{6})$/, 'Current PIN must be 4 or 6 digits').optional(),
+  newPin: z.string().regex(/^(\d{4}|\d{6})$/, 'New PIN must be 4 or 6 digits'),
 });
 
 const updateProfileSchema = z.object({
@@ -110,6 +115,22 @@ export function createApiRouter(services: ApiServices): Router {
     const active = services.profileService.getActiveUser();
     const updated = services.profileService.updateProfile(active.id, parsed.data);
     res.json({ user: updated });
+  });
+
+  router.post('/profile/payment-pin', (req: Request, res: Response) => {
+    const parsed = paymentPinSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: 'PIN must be 4 or 6 digits', details: parsed.error.flatten() });
+      return;
+    }
+    const active = services.profileService.getActiveUser();
+    try {
+      const updated = services.profileService.setOrChangePaymentPin(active.id, parsed.data);
+      res.json({ user: updated });
+    } catch (err) {
+      const code = (err as { statusCode?: number }).statusCode ?? 400;
+      res.status(code).json({ error: err instanceof Error ? err.message : 'Unable to save payment PIN' });
+    }
   });
 
   router.get('/pockets', (_req: Request, res: Response) => {
@@ -171,6 +192,16 @@ export function createApiRouter(services: ApiServices): Router {
     res.json({ pocket: updated });
   });
 
+  router.delete('/pockets/:id', (req: Request, res: Response) => {
+    const user = services.profileService.getActiveUser();
+    const deleted = services.pocketService.deletePocket(user.id, String(req.params.id));
+    if (!deleted) {
+      res.status(404).json({ error: 'Pocket not found' });
+      return;
+    }
+    res.json({ deleted: true, pocketId: String(req.params.id) });
+  });
+
   router.post('/pockets/:id/external-transactions', (req: Request, res: Response) => {
     const parsed = externalExpenseSchema.safeParse(req.body);
     if (!parsed.success) {
@@ -209,7 +240,7 @@ export function createApiRouter(services: ApiServices): Router {
         recipientName: parsed.data.recipientName,
         recipientUpi: parsed.data.recipientUpi,
         merchantCategory: parsed.data.merchantCategory,
-        authMethod: parsed.data.authMethod,
+        paymentPin: parsed.data.paymentPin,
         idempotencyKey: parsed.data.idempotencyKey,
         note: parsed.data.note,
       });
@@ -219,7 +250,8 @@ export function createApiRouter(services: ApiServices): Router {
           'Sandbox/Demo mode: virtual pocket tracking only. No real bank or NPCI money transfer occurred.',
       });
     } catch (err) {
-      res.status(400).json({ error: err instanceof Error ? err.message : 'Payment failed' });
+      const code = (err as { statusCode?: number }).statusCode ?? 400;
+      res.status(code).json({ error: err instanceof Error ? err.message : 'Payment failed' });
     }
   });
 

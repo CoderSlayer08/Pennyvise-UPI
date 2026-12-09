@@ -25,8 +25,8 @@ export function createApp(customEnv?: Partial<AppEnv>): AppContext {
   const db = createDatabase(env.databasePath);
 
   const pocketService = new PocketService(db);
-  const paymentService = new PaymentService(db, pocketService);
   const profileService = new ProfileService(db);
+  const paymentService = new PaymentService(db, pocketService, profileService);
   const insightsService = new InsightsService(db, pocketService);
   const reportService = new ReportService(db, env, insightsService, profileService);
 

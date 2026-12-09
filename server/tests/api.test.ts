@@ -44,14 +44,14 @@ test('REQ-002/003/005: Home returns seeded pockets, combined pocket balance, and
     assert.equal(data.paymentMode, 'sandbox');
     assert.equal(data.totalAllocatedLimit, 1850000); // ₹18,500
     assert.equal(data.combinedPocketBalance, 1580000); // ₹15,800 remaining
-    assert.match(data.qrPayload, /^upi:\/\/pay\?pa=aarav\.sharma%40okpocket/);
+    assert.match(data.qrPayload, /^upi:\/\/pay\?pa=aarav\.sharma%40okpennyvise/);
     assert.equal(data.pockets.length, 3);
   } finally {
     await srv.close();
   }
 });
 
-test('REQ-008/009/010: Create weekly/monthly pocket with custom color and update color', async () => {
+test('REQ-008/009/010: Create weekly/monthly pocket with custom color, update color, and delete pocket', async () => {
   const srv = await startTestServer();
   try {
     const createRes = await jsonReq<{
@@ -83,6 +83,16 @@ test('REQ-008/009/010: Create weekly/monthly pocket with custom color and update
     );
     assert.equal(patchRes.status, 200);
     assert.equal(patchRes.data.pocket.color, '#FF8A65');
+
+    const delRes = await jsonReq<{ deleted: boolean; pocketId: string }>(
+      `${srv.baseUrl}/pockets/${createRes.data.pocket.id}`,
+      { method: 'DELETE' }
+    );
+    assert.equal(delRes.status, 200);
+    assert.equal(delRes.data.deleted, true);
+
+    const listAfter = await jsonReq<{ pockets: Array<{ id: string }> }>(`${srv.baseUrl}/pockets`);
+    assert.equal(listAfter.data.pockets.some((p) => p.id === createRes.data.pocket.id), false);
   } finally {
     await srv.close();
   }
@@ -114,21 +124,47 @@ test('REQ-011: Log outside-the-app manual expense inside pocket and verify balan
   }
 });
 
-test('REQ-012/013/018: Sandbox payment deducts pocket atomically, enforces idempotency, and stores no plaintext PINs', async () => {
+test('REQ-012/013/018: Permanent payment PIN setup/verification, atomic sandbox payment, idempotency, and no plaintext PIN exposure', async () => {
   const srv = await startTestServer();
   try {
     const key = 'idem-test-payment-0001';
-    const payload = {
+    const basePayload = {
       pocketId: 'pocket-going-out',
       amountRupees: 1500, // exceeds ₹1,350 remaining -> triggers overBudgetWarning
       recipientName: 'Cinema Hall',
       recipientUpi: 'cinema@okaxis',
       merchantCategory: 'other',
-      authMethod: 'device_lock_demo',
       idempotencyKey: key,
       note: 'Movie tickets',
     };
 
+    // Paying before setting permanent PIN must fail cleanly
+    const noPinRes = await jsonReq<{ error: string }>(`${srv.baseUrl}/payments`, {
+      method: 'POST',
+      body: JSON.stringify({ ...basePayload, paymentPin: '2580' }),
+    });
+    assert.equal(noPinRes.status, 400);
+
+    // Set permanent Sandbox payment PIN
+    const pinSetup = await jsonReq<{ user: { hasPaymentPin: boolean; payment_pin_hash?: string } }>(
+      `${srv.baseUrl}/profile/payment-pin`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ newPin: '2580' }),
+      }
+    );
+    assert.equal(pinSetup.status, 200);
+    assert.equal(pinSetup.data.user.hasPaymentPin, true);
+    assert.equal(pinSetup.data.user.payment_pin_hash, undefined);
+
+    // Wrong PIN must return 401 and NOT deduct
+    const wrongPin = await jsonReq<{ error: string }>(`${srv.baseUrl}/payments`, {
+      method: 'POST',
+      body: JSON.stringify({ ...basePayload, paymentPin: '0000' }),
+    });
+    assert.equal(wrongPin.status, 401);
+
+    // Correct permanent PIN succeeds
     const first = await jsonReq<{
       deduplicated: boolean;
       overBudgetWarning: boolean;
@@ -137,7 +173,7 @@ test('REQ-012/013/018: Sandbox payment deducts pocket atomically, enforces idemp
       executionDisclaimer: string;
     }>(`${srv.baseUrl}/payments`, {
       method: 'POST',
-      body: JSON.stringify(payload),
+      body: JSON.stringify({ ...basePayload, paymentPin: '2580' }),
     });
 
     assert.equal(first.status, 201);
@@ -153,18 +189,35 @@ test('REQ-012/013/018: Sandbox payment deducts pocket atomically, enforces idemp
       pocket: { remaining: number };
     }>(`${srv.baseUrl}/payments`, {
       method: 'POST',
-      body: JSON.stringify(payload),
+      body: JSON.stringify({ ...basePayload, paymentPin: '2580' }),
     });
 
     assert.equal(retry.status, 200);
     assert.equal(retry.data.deduplicated, true);
     assert.equal(retry.data.pocket.remaining, -15000);
 
-    // Verify schema has no plaintext PIN/password columns
+    // Change permanent PIN requires verifying current PIN first
+    const badChange = await jsonReq<{ error: string }>(`${srv.baseUrl}/profile/payment-pin`, {
+      method: 'POST',
+      body: JSON.stringify({ currentPin: '9999', newPin: '1470' }),
+    });
+    assert.equal(badChange.status, 401);
+
+    const goodChange = await jsonReq<{ user: { hasPaymentPin: boolean } }>(`${srv.baseUrl}/profile/payment-pin`, {
+      method: 'POST',
+      body: JSON.stringify({ currentPin: '2580', newPin: '1470' }),
+    });
+    assert.equal(goodChange.status, 200);
+    assert.equal(goodChange.data.user.hasPaymentPin, true);
+
+    // Verify schema has no plaintext PIN/password columns and raw PIN is never stored
     const cols = srv.db.prepare("PRAGMA table_info('users')").all() as Array<{ name: string }>;
     const colNames = cols.map((c) => c.name);
     assert.equal(colNames.includes('upi_pin'), false);
     assert.equal(colNames.includes('password'), false);
+    const dbRow = srv.db.prepare('SELECT payment_pin_hash FROM users LIMIT 1').get() as { payment_pin_hash: string };
+    assert.notEqual(dbRow.payment_pin_hash, '1470');
+    assert.equal(dbRow.payment_pin_hash.length, 128);
   } finally {
     await srv.close();
   }

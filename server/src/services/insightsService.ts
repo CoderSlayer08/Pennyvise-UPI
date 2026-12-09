@@ -16,7 +16,7 @@ export class InsightsService {
         SELECT t.*, p.name AS pocket_name, p.color AS pocket_color
         FROM transactions t
         JOIN pockets p ON p.id = t.pocket_id
-        WHERE t.user_id = ? AND t.status = 'success'
+        WHERE t.user_id = ? AND t.status = 'success' AND p.is_archived = 0
         ORDER BY t.spent_at DESC
       `)
       .all(userId) as unknown as TransactionRow[];

@@ -17,16 +17,24 @@ interface ProfileScreenProps {
       emailReportsEnabled: boolean;
     }>
   ) => Promise<void>;
+  onSavePaymentPin: (input: { currentPin?: string; newPin: string }) => Promise<void>;
   onOpenInsightsReports: () => void;
 }
 
 export function ProfileScreen({
   user,
   onUpdateProfile,
+  onSavePaymentPin,
   onOpenInsightsReports,
 }: ProfileScreenProps) {
   const [editOpen, setEditOpen] = useState(false);
-  const [securityModalOpen, setSecurityModalOpen] = useState(false);
+  const [pinModalOpen, setPinModalOpen] = useState(false);
+  const [currentPin, setCurrentPin] = useState('');
+  const [newPin, setNewPin] = useState('');
+  const [confirmNewPin, setConfirmNewPin] = useState('');
+  const [pinSaving, setPinSaving] = useState(false);
+  const [pinError, setPinError] = useState<string | null>(null);
+  const [pinSuccess, setPinSuccess] = useState<string | null>(null);
 
   const [fullName, setFullName] = useState(user.fullName);
   const [phoneNumber, setPhoneNumber] = useState(user.phoneNumber);
@@ -125,15 +133,24 @@ export function ProfileScreen({
           <li>
             <button
               type="button"
-              onClick={() => setSecurityModalOpen(true)}
+              onClick={() => {
+                setCurrentPin('');
+                setNewPin('');
+                setConfirmNewPin('');
+                setPinError(null);
+                setPinSuccess(null);
+                setPinModalOpen(true);
+              }}
               className="w-full px-gutter-lg py-gutter-md flex items-center justify-between text-left hover:bg-dark-surface-container-low"
             >
               <div>
                 <span className="font-body text-body-md text-dark-on-surface block">
-                  Device Lock Payment Auth
+                  Permanent Payment PIN
                 </span>
                 <span className="font-label text-label-sm text-dark-on-surface-variant">
-                  Sandbox mode — zero plaintext UPI PINs stored
+                  {user.hasPaymentPin
+                    ? 'Active (4/6-digit hashed Sandbox PIN) — tap to change'
+                    : 'Not set yet — tap to set your permanent PIN'}
                 </span>
               </div>
               <MaterialIcon name="chevron_right" className="text-dark-on-surface-variant text-title-md" />
@@ -278,17 +295,101 @@ export function ProfileScreen({
         </form>
       </ModalDialog>
 
-      {/* Security Info Modal */}
+      {/* Permanent Payment PIN Modal */}
       <ModalDialog
-        open={securityModalOpen}
-        onClose={() => setSecurityModalOpen(false)}
-        titleId="security-info-title"
-        title="UPI & Device Security"
-        variant="center"
+        open={pinModalOpen}
+        onClose={() => setPinModalOpen(false)}
+        titleId="permanent-pin-title"
+        title={user.hasPaymentPin ? 'Change Permanent Payment PIN' : 'Set Permanent Payment PIN'}
+        subtitle="Pennyvise UPI Sandbox App PIN (hashed with scrypt; never use your real bank UPI PIN)"
+        variant="sheet"
       >
-        <p className="font-body text-body-md text-dark-on-surface-variant">
-          In accordance with NPCI and financial security standards, PocketPay never asks for, transmits, or stores your real UPI PIN, OTP, or banking password. Sandbox payments use device-lock / WebAuthn confirmation to track your virtual pocket budgets safely.
-        </p>
+        <form
+          onSubmit={async (e) => {
+            e.preventDefault();
+            if (user.hasPaymentPin && !/^(\d{4}|\d{6})$/.test(currentPin)) {
+              setPinError('Enter your current 4- or 6-digit PIN.');
+              return;
+            }
+            if (!/^(\d{4}|\d{6})$/.test(newPin)) {
+              setPinError('New PIN must be 4 or 6 digits.');
+              return;
+            }
+            if (newPin !== confirmNewPin) {
+              setPinError('New PIN and confirmation do not match.');
+              return;
+            }
+            setPinSaving(true);
+            setPinError(null);
+            try {
+              await onSavePaymentPin({
+                currentPin: user.hasPaymentPin ? currentPin : undefined,
+                newPin,
+              });
+              setPinSuccess('Permanent Sandbox Payment PIN saved.');
+              setTimeout(() => setPinModalOpen(false), 700);
+            } catch (err) {
+              setPinError(err instanceof Error ? err.message : 'Unable to save PIN');
+            } finally {
+              setPinSaving(false);
+            }
+          }}
+          className="flex flex-col gap-gutter-md"
+        >
+          {user.hasPaymentPin && (
+            <label className="flex flex-col gap-gutter-xs">
+              <span className="font-label text-label-md text-dark-on-surface">Current Payment PIN</span>
+              <input
+                type="password"
+                inputMode="numeric"
+                maxLength={6}
+                autoFocus
+                value={currentPin}
+                onChange={(e) => setCurrentPin(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                placeholder="••••"
+                className="w-full text-center tracking-[0.5em] rounded-DEFAULT bg-dark-surface-container-low border border-dark-outline-variant px-gutter-md py-gutter-sm font-mono text-headline-md text-dark-on-surface"
+              />
+            </label>
+          )}
+
+          <label className="flex flex-col gap-gutter-xs">
+            <span className="font-label text-label-md text-dark-on-surface">New 4 or 6-digit PIN</span>
+            <input
+              type="password"
+              inputMode="numeric"
+              maxLength={6}
+              autoFocus={!user.hasPaymentPin}
+              value={newPin}
+              onChange={(e) => setNewPin(e.target.value.replace(/\D/g, '').slice(0, 6))}
+              placeholder="••••"
+              className="w-full text-center tracking-[0.5em] rounded-DEFAULT bg-dark-surface-container-low border border-dark-outline-variant px-gutter-md py-gutter-sm font-mono text-headline-md text-dark-on-surface"
+            />
+          </label>
+
+          <label className="flex flex-col gap-gutter-xs">
+            <span className="font-label text-label-md text-dark-on-surface">Confirm New PIN</span>
+            <input
+              type="password"
+              inputMode="numeric"
+              maxLength={6}
+              value={confirmNewPin}
+              onChange={(e) => setConfirmNewPin(e.target.value.replace(/\D/g, '').slice(0, 6))}
+              placeholder="••••"
+              className="w-full text-center tracking-[0.5em] rounded-DEFAULT bg-dark-surface-container-low border border-dark-outline-variant px-gutter-md py-gutter-sm font-mono text-headline-md text-dark-on-surface"
+            />
+          </label>
+
+          {pinError && <p className="text-label-md text-dark-error">{pinError}</p>}
+          {pinSuccess && <p className="text-label-md text-success">{pinSuccess}</p>}
+
+          <button
+            type="submit"
+            disabled={pinSaving}
+            className="w-full py-gutter-md rounded-full bg-dark-primary text-dark-on-primary font-label text-label-lg"
+          >
+            {pinSaving ? 'Saving…' : user.hasPaymentPin ? 'Update Permanent PIN' : 'Set Permanent PIN'}
+          </button>
+        </form>
       </ModalDialog>
     </>
   );

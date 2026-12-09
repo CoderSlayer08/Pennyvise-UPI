@@ -21,7 +21,7 @@ export function loadEnv(): AppEnv {
     smtpPort: Number(process.env.SMTP_PORT ?? 587),
     smtpUser: process.env.SMTP_USER ?? '',
     smtpPass: process.env.SMTP_PASS ?? '',
-    mailFrom: process.env.MAIL_FROM ?? 'PocketPay <reports@pocketpay.local>',
+    mailFrom: process.env.MAIL_FROM ?? 'Pennyvise UPI <reports@pennyvise.local>',
     reportSchedulerEnabled: (process.env.REPORT_SCHEDULER_ENABLED ?? 'true') !== 'false',
   };
 }

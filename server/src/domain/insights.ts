@@ -176,7 +176,7 @@ export function buildInsights(
       detected: false,
       headline: 'Not enough data yet',
       explanation:
-        'Record at least 2 transactions in this period so PocketPay can identify peak or vulnerable spending windows.',
+        'Record at least 2 transactions in this period so Pennyvise UPI can identify peak or vulnerable spending windows.',
       peakWindowLabel: null,
       onlineShoppingSharePercent: onlineShare,
     };

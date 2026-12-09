@@ -58,7 +58,7 @@ export function AppShell({
               onClick={() => onNavigate('home')}
               className="flex items-center gap-gutter-xs rounded-full px-gutter-sm py-gutter-xs hover:bg-dark-surface-container-low transition-colors"
             >
-              <span className="font-headline text-title-md text-dark-primary">PocketPay</span>
+              <span className="font-headline text-title-md text-dark-primary">Pennyvise UPI</span>
               <span className="px-1.5 py-0.5 rounded-full bg-dark-secondary-container text-dark-on-secondary-container font-label text-[10px] uppercase tracking-wide">
                 Sandbox
               </span>
@@ -163,7 +163,7 @@ export function AppShell({
           open={menuOpen}
           onClose={() => setMenuOpen(false)}
           titleId="nav-menu-title"
-          title="PocketPay Menu"
+          title="Pennyvise UPI Menu"
           subtitle="Virtual pocket UPI budgeting (Sandbox)"
           variant="center"
         >

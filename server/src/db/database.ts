@@ -27,6 +27,9 @@ export function runMigrations(db: DatabaseSync): void {
       default_cycle TEXT NOT NULL DEFAULT 'monthly' CHECK (default_cycle IN ('weekly', 'monthly')),
       budget_alerts_enabled INTEGER NOT NULL DEFAULT 1,
       email_reports_enabled INTEGER NOT NULL DEFAULT 1,
+      payment_pin_hash TEXT,
+      payment_pin_salt TEXT,
+      payment_pin_updated_at TEXT,
       created_at TEXT NOT NULL,
       updated_at TEXT NOT NULL
     );
@@ -87,6 +90,19 @@ export function runMigrations(db: DatabaseSync): void {
     CREATE UNIQUE INDEX IF NOT EXISTS idx_reports_unique_period
       ON email_reports(user_id, report_type, period_start, period_end);
   `);
+
+  // Safe additive migration for existing SQLite databases created prior to payment PIN support
+  const userCols = db.prepare("PRAGMA table_info('users')").all() as Array<{ name: string }>;
+  const existingNames = new Set(userCols.map((c) => c.name));
+  if (!existingNames.has('payment_pin_hash')) {
+    db.exec('ALTER TABLE users ADD COLUMN payment_pin_hash TEXT;');
+  }
+  if (!existingNames.has('payment_pin_salt')) {
+    db.exec('ALTER TABLE users ADD COLUMN payment_pin_salt TEXT;');
+  }
+  if (!existingNames.has('payment_pin_updated_at')) {
+    db.exec('ALTER TABLE users ADD COLUMN payment_pin_updated_at TEXT;');
+  }
 }
 
 function seedIfEmpty(db: DatabaseSync): void {
@@ -106,8 +122,8 @@ function seedIfEmpty(db: DatabaseSync): void {
     userId,
     'Aarav Sharma',
     '+91 98765 43210',
-    'aarav.sharma@pocketpay.demo',
-    'aarav.sharma@okpocket',
+    'aarav.sharma@pennyvise.demo',
+    'aarav.sharma@okpennyvise',
     'HDFC Bank •••• 4821',
     'monthly',
     1,

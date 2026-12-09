@@ -12,6 +12,8 @@ export interface UserProfile {
   defaultCycle: BudgetCycle;
   budgetAlertsEnabled: boolean;
   emailReportsEnabled: boolean;
+  hasPaymentPin: boolean;
+  paymentPinUpdatedAt: string | null;
   updatedAt: string;
 }
 

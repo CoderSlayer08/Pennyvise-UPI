@@ -82,7 +82,7 @@ export function buildReportEmailHtml(
 
   return `
   <div style="background:#151310;color:#E8E1DC;font-family:Arial,sans-serif;padding:24px;max-width:560px;margin:0 auto;border-radius:16px;">
-    <h1 style="color:#F2CA50;margin:0 0 6px;font-size:20px;">PocketPay — ${title}</h1>
+    <h1 style="color:#F2CA50;margin:0 0 6px;font-size:20px;">Pennyvise UPI — ${title}</h1>
     <p style="color:#D0C5AF;margin:0 0 18px;font-size:13px;">Hi ${userName}, here is your ${report.periodLabel} summary.</p>
     <div style="background:#100E0B;border:1px solid #4D4635;border-radius:12px;padding:16px;margin-bottom:16px;">
       <div style="font-size:12px;color:#D0C5AF;">TOTAL SPENT</div>

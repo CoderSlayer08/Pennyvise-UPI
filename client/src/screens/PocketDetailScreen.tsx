@@ -28,6 +28,7 @@ interface PocketDetailScreenProps {
       budgetLimitRupees: number;
     }
   ) => Promise<void>;
+  onDeletePocket: (pocketId: string) => Promise<void>;
 }
 
 function formatRelativeDate(iso: string): string {
@@ -47,6 +48,7 @@ export function PocketDetailScreen({
   onBack,
   onLogExternalExpense,
   onUpdatePocket,
+  onDeletePocket,
 }: PocketDetailScreenProps) {
   const [addSheetOpen, setAddSheetOpen] = useState(false);
   const [editModalOpen, setEditModalOpen] = useState(false);
@@ -70,10 +72,10 @@ export function PocketDetailScreen({
           <button
             type="button"
             onClick={() => setEditModalOpen(true)}
-            aria-label="Customize pocket color and limit"
+            aria-label="Update or delete pocket"
             className="inline-flex items-center justify-center w-10 h-10 rounded-full bg-dark-surface-container-lowest text-dark-on-surface border border-dark-outline-variant hover:bg-dark-surface-container"
           >
-            <MaterialIcon name="palette" className="text-title-md" />
+            <MaterialIcon name="edit" className="text-title-md" />
           </button>
         </header>
 
@@ -171,6 +173,7 @@ export function PocketDetailScreen({
           onClose={() => setEditModalOpen(false)}
           editingPocket={pocket}
           onSubmit={(input) => onUpdatePocket(pocket.id, input)}
+          onDelete={() => onDeletePocket(pocket.id)}
         />
       </div>
     </div>

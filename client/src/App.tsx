@@ -37,7 +37,7 @@ export function App() {
       setHomeData(data);
       setLoadError(null);
     } catch (err) {
-      setLoadError(err instanceof Error ? err.message : 'Unable to reach PocketPay API');
+      setLoadError(err instanceof Error ? err.message : 'Unable to reach Pennyvise UPI API');
     } finally {
       setLoading(false);
     }
@@ -62,7 +62,7 @@ export function App() {
     return (
       <div className="min-h-screen bg-dark-surface text-dark-on-surface flex items-center justify-center font-body">
         <div className="text-center flex flex-col gap-2">
-          <span className="font-headline text-headline-md text-dark-primary">PocketPay</span>
+          <span className="font-headline text-headline-md text-dark-primary">Pennyvise UPI</span>
           <span className="text-body-md text-dark-on-surface-variant">Loading your pockets…</span>
         </div>
       </div>
@@ -113,6 +113,13 @@ export function App() {
             const [detail] = await Promise.all([api.getPocketDetail(pocketId), refreshHome()]);
             setPocketDetail(detail);
           }}
+          onDeletePocket={async (pocketId) => {
+            await api.deletePocket(pocketId);
+            setPocketDetail(null);
+            setSelectedPocketId(null);
+            await refreshHome();
+            setRoute('wallet');
+          }}
         />
       );
     }
@@ -122,11 +129,16 @@ export function App() {
     return (
       <PaymentPlaygroundScreen
         pockets={homeData.pockets}
+        hasPaymentPin={homeData.user.hasPaymentPin}
         initialPreset={payPreset}
         onBackHome={async () => {
           setPayPreset(null);
           await refreshHome();
           setRoute('home');
+        }}
+        onSetupPin={async (newPin) => {
+          await api.setOrChangePaymentPin({ newPin });
+          await refreshHome();
         }}
         onExecutePayment={async (input) => {
           const res = await api.executePayment(input);
@@ -185,6 +197,10 @@ export function App() {
             emailReportsEnabled: boolean;
           }>) => {
             await api.updateProfile(patch);
+            await refreshHome();
+          }}
+          onSavePaymentPin={async (input) => {
+            await api.setOrChangePaymentPin(input);
             await refreshHome();
           }}
           onOpenInsightsReports={() => setRoute('insights')}

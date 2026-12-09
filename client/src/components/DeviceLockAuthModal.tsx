@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { ModalDialog } from './ModalDialog';
 import { MaterialIcon } from './MaterialIcon';
 
@@ -8,7 +8,9 @@ interface DeviceLockAuthModalProps {
   recipientName: string;
   pocketName: string;
   amountRupees: number;
-  onAuthorize: (authMethod: 'webauthn' | 'device_lock_demo') => Promise<void>;
+  hasPaymentPin: boolean;
+  onSetupPin: (newPin: string) => Promise<void>;
+  onAuthorize: (paymentPin: string) => Promise<void>;
 }
 
 export function DeviceLockAuthModal({
@@ -17,19 +19,42 @@ export function DeviceLockAuthModal({
   recipientName,
   pocketName,
   amountRupees,
+  hasPaymentPin,
+  onSetupPin,
   onAuthorize,
 }: DeviceLockAuthModalProps) {
+  const [pin, setPin] = useState('');
+  const [confirmPin, setConfirmPin] = useState('');
   const [authorizing, setAuthorizing] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const supportsWebAuthn =
-    typeof window !== 'undefined' && typeof window.PublicKeyCredential !== 'undefined';
+  useEffect(() => {
+    if (!open) return;
+    setPin('');
+    setConfirmPin('');
+    setError(null);
+  }, [open]);
 
-  const handleConfirm = async (method: 'webauthn' | 'device_lock_demo') => {
+  const handleSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    const cleaned = pin.trim();
+    if (!/^(\d{4}|\d{6})$/.test(cleaned)) {
+      setError('Enter a 4- or 6-digit Pennyvise UPI Sandbox PIN.');
+      return;
+    }
+
     setAuthorizing(true);
     setError(null);
     try {
-      await onAuthorize(method);
+      if (!hasPaymentPin) {
+        if (cleaned !== confirmPin.trim()) {
+          setError('PINs do not match.');
+          setAuthorizing(false);
+          return;
+        }
+        await onSetupPin(cleaned);
+      }
+      await onAuthorize(cleaned);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Authorization failed');
     } finally {
@@ -41,21 +66,54 @@ export function DeviceLockAuthModal({
     <ModalDialog
       open={open}
       onClose={onClose}
-      titleId="device-lock-title"
-      title="Authorize Sandbox Payment"
+      titleId="payment-pin-auth-title"
+      title={hasPaymentPin ? 'Enter Payment PIN' : 'Set Permanent Payment PIN'}
       subtitle={`Paying ₹${amountRupees.toLocaleString('en-IN')} to ${recipientName} from ${pocketName}`}
       variant="sheet"
     >
-      <div className="flex flex-col gap-gutter-md">
+      <form onSubmit={handleSubmit} className="flex flex-col gap-gutter-md">
         <div className="rounded-md bg-dark-surface-container-low border border-dark-outline-variant p-gutter-md flex items-start gap-gutter-sm">
-          <MaterialIcon name="shield" className="text-title-md text-dark-primary shrink-0 mt-0.5" />
+          <MaterialIcon name="lock" className="text-title-md text-dark-primary shrink-0 mt-0.5" />
           <div className="text-body-md text-dark-on-surface-variant">
             <strong className="font-label text-label-md text-dark-primary block">
-              Device Lock Simulation (Sandbox Only)
+              Pennyvise UPI Sandbox App PIN
             </strong>
-            PocketPay never collects or stores your real UPI PIN or OS password. Confirming records a virtual pocket deduction only — no real money is moved.
+            {hasPaymentPin
+              ? 'Enter your permanent Sandbox App PIN (hashed on server; never your real bank UPI PIN).'
+              : 'Create a permanent 4- or 6-digit Sandbox App PIN for Pennyvise UPI. Do not use your real bank UPI PIN.'}
           </div>
         </div>
+
+        <label className="flex flex-col gap-gutter-xs">
+          <span className="font-label text-label-md text-dark-on-surface">
+            {hasPaymentPin ? '4 or 6-digit Payment PIN' : 'Create 4 or 6-digit Payment PIN'}
+          </span>
+          <input
+            type="password"
+            inputMode="numeric"
+            maxLength={6}
+            autoFocus
+            value={pin}
+            onChange={(e) => setPin(e.target.value.replace(/\D/g, '').slice(0, 6))}
+            placeholder="••••"
+            className="w-full text-center tracking-[0.5em] rounded-DEFAULT bg-dark-surface-container-low border border-dark-outline-variant px-gutter-md py-gutter-md font-mono text-headline-md text-dark-on-surface focus:border-dark-primary focus:outline-none"
+          />
+        </label>
+
+        {!hasPaymentPin && (
+          <label className="flex flex-col gap-gutter-xs">
+            <span className="font-label text-label-md text-dark-on-surface">Confirm Payment PIN</span>
+            <input
+              type="password"
+              inputMode="numeric"
+              maxLength={6}
+              value={confirmPin}
+              onChange={(e) => setConfirmPin(e.target.value.replace(/\D/g, '').slice(0, 6))}
+              placeholder="••••"
+              className="w-full text-center tracking-[0.5em] rounded-DEFAULT bg-dark-surface-container-low border border-dark-outline-variant px-gutter-md py-gutter-md font-mono text-headline-md text-dark-on-surface focus:border-dark-primary focus:outline-none"
+            />
+          </label>
+        )}
 
         {error && (
           <p className="text-label-md text-dark-error bg-dark-error-container/40 px-gutter-md py-gutter-sm rounded-sm">
@@ -64,15 +122,17 @@ export function DeviceLockAuthModal({
         )}
 
         <button
-          type="button"
-          autoFocus
+          type="submit"
           disabled={authorizing}
-          onClick={() => handleConfirm(supportsWebAuthn ? 'webauthn' : 'device_lock_demo')}
           className="w-full py-gutter-md rounded-full bg-dark-primary text-dark-on-primary font-label text-label-lg flex items-center justify-center gap-gutter-sm hover:bg-dark-primary-container disabled:opacity-50 transition-colors"
         >
-          <MaterialIcon name="fingerprint" className="text-title-md" />
+          <MaterialIcon name="verified_user" className="text-title-md" />
           <span>
-            {authorizing ? 'Authorizing…' : 'Unlock & Confirm (Sandbox)'}
+            {authorizing
+              ? 'Verifying…'
+              : hasPaymentPin
+              ? 'Confirm Payment'
+              : 'Set Permanent PIN & Pay'}
           </span>
         </button>
 
@@ -84,7 +144,7 @@ export function DeviceLockAuthModal({
         >
           Cancel
         </button>
-      </div>
+      </form>
     </ModalDialog>
   );
 }

@@ -34,6 +34,6 @@ function startReportScheduler(): void {
 }
 
 app.listen(env.port, () => {
-  console.log(`PocketPay API listening on http://localhost:${env.port} (${env.paymentMode} mode)`);
+  console.log(`Pennyvise UPI API listening on http://localhost:${env.port} (${env.paymentMode} mode)`);
   startReportScheduler();
 });

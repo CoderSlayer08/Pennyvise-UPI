@@ -99,8 +99,8 @@ export class ReportService {
           to: user.email,
           subject:
             reportType === 'monthly'
-              ? `PocketPay End-of-Month Report (${preview.periodLabel})`
-              : `PocketPay 3-Month Spending Report (${preview.periodLabel})`,
+              ? `Pennyvise UPI End-of-Month Report (${preview.periodLabel})`
+              : `Pennyvise UPI 3-Month Spending Report (${preview.periodLabel})`,
           html: preview.emailHtml,
         });
         deliveryStatus = 'sent';

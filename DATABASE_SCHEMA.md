@@ -23,12 +23,15 @@ Stores the user's basic profile information (REQ-001, REQ-005, REQ-017).
 - `full_name` (TEXT, NOT NULL)
 - `phone_number` (TEXT, UNIQUE, NOT NULL)
 - `email` (TEXT, UNIQUE, NOT NULL)
-- `upi_handle` (TEXT, UNIQUE, NOT NULL) — Used to generate `Your QR` payload (e.g., `name@pocketpay.sandbox`)
+- `upi_handle` (TEXT, UNIQUE, NOT NULL) — Used to generate `Your QR` payload (e.g., `aarav.sharma@okpennyvise`)
 - `default_cycle` (TEXT, NOT NULL, DEFAULT `'monthly'`) — `'weekly' | 'monthly'`
+- `payment_pin_hash` (TEXT, NULLABLE) — Salted `scrypt` hash (`crypto.scryptSync`) of the permanent 4- or 6-digit Pennyvise UPI Sandbox App PIN
+- `payment_pin_salt` (TEXT, NULLABLE) — 16-byte random hex salt for `payment_pin_hash`
+- `payment_pin_updated_at` (DATETIME, NULLABLE) — Timestamp of last PIN creation or rotation
 - `created_at` (DATETIME, NOT NULL)
 - `updated_at` (DATETIME, NOT NULL)
 
-> **Security Note**: No `upi_pin`, `password`, or `otp` plaintext columns exist. If login/session auth is added, only salted password hashes or WebAuthn credential public keys (`webauthn_credentials`) are stored.
+> **Security Note**: No plaintext `upi_pin`, `password`, or `otp` columns exist. Real bank/NPCI UPI PINs are never collected; `payment_pin_hash` + `payment_pin_salt` store only an `scrypt` digest of the local Pennyvise UPI Sandbox App PIN and are never returned in API responses (`hasPaymentPin` boolean is exposed instead).
 
 ### `pockets`
 Stores user-defined budget segregations (REQ-007, REQ-008, REQ-009, REQ-010).
@@ -60,7 +63,7 @@ Unified ledger for both **in-app payments** and **outside-app (external) pocket 
 - `recipient_name` (TEXT, NOT NULL) — Merchant/payee name or note for outside payments
 - `recipient_upi` (TEXT, NULLABLE) — Scanned/entered VPA for in-app payments
 - `merchant_category` (TEXT, NULLABLE) — e.g., `'online_shopping' | 'food' | 'rent' | 'bills' | 'travel' | 'other'` (used for Insights & vulnerable-time pattern detection)
-- `auth_method` (TEXT, NULLABLE) — `'webauthn' | 'device_lock_demo' | 'manual_external'`
+- `auth_method` (TEXT, NULLABLE) — `'sandbox_payment_pin' | 'manual_external'` (legacy `'device_lock_demo'` rows may exist)
 - `idempotency_key` (TEXT, UNIQUE, NULLABLE) — Prevents duplicate submissions on in-app payments
 - `note` (TEXT, NULLABLE)
 - `spent_at` (DATETIME, NOT NULL) — Actual timestamp of spend (critical for Weekly/Monthly/Quarterly and time-of-day vulnerable-time insights)

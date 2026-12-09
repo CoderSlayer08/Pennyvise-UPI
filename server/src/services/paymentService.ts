@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
 import type { TransactionRow } from '../domain/insights.js';
 import { PocketService, type PocketDto } from './pocketService.js';
+import type { ProfileService } from './profileService.js';
 
 export interface ExecutePaymentInput {
   userId: string;
@@ -10,7 +11,7 @@ export interface ExecutePaymentInput {
   recipientName: string;
   recipientUpi: string;
   merchantCategory: string;
-  authMethod: 'webauthn' | 'device_lock_demo';
+  paymentPin: string;
   idempotencyKey: string;
   note?: string;
 }
@@ -28,7 +29,8 @@ export interface LogExternalExpenseInput {
 export class PaymentService {
   constructor(
     private readonly db: DatabaseSync,
-    private readonly pocketService: PocketService
+    private readonly pocketService: PocketService,
+    private readonly profileService: ProfileService
   ) {}
 
   executeSandboxPayment(input: ExecutePaymentInput): {
@@ -37,7 +39,7 @@ export class PaymentService {
     deduplicated: boolean;
     overBudgetWarning: boolean;
   } {
-    // Idempotency check before mutating ledger
+    // Idempotency check before PIN/ledger mutation
     const existing = this.db
       .prepare(`
         SELECT t.*, p.name AS pocket_name, p.color AS pocket_color
@@ -58,6 +60,19 @@ export class PaymentService {
         deduplicated: true,
         overBudgetWarning: pocket.isOverBudget,
       };
+    }
+
+    // Verify permanent Sandbox Payment PIN before touching balances
+    const pinCheck = this.profileService.verifyUserPaymentPin(input.userId, input.paymentPin);
+    if (!pinCheck.hasPin) {
+      const err = new Error('Please set your permanent Pennyvise UPI payment PIN first.');
+      (err as Error & { statusCode?: number }).statusCode = 400;
+      throw err;
+    }
+    if (!pinCheck.valid) {
+      const err = new Error('Incorrect payment PIN. Please try again.');
+      (err as Error & { statusCode?: number }).statusCode = 401;
+      throw err;
     }
 
     const pocketsBefore = this.pocketService.listPockets(input.userId);
@@ -87,7 +102,7 @@ export class PaymentService {
           input.recipientName.trim(),
           input.recipientUpi.trim(),
           input.merchantCategory,
-          input.authMethod,
+          'sandbox_payment_pin',
           input.idempotencyKey,
           input.note?.trim() ?? null,
           nowIso,
@@ -177,7 +192,7 @@ export class PaymentService {
         SELECT t.*, p.name AS pocket_name, p.color AS pocket_color
         FROM transactions t
         JOIN pockets p ON p.id = t.pocket_id
-        WHERE t.user_id = ? AND t.status = 'success'
+        WHERE t.user_id = ? AND t.status = 'success' AND p.is_archived = 0
         ORDER BY t.spent_at DESC, t.created_at DESC
         LIMIT ?
       `)

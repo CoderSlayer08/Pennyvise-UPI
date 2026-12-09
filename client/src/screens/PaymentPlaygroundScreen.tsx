@@ -6,15 +6,17 @@ import type { MerchantCategory, Pocket, ScannedPayeePreset } from '../types/pock
 
 interface PaymentPlaygroundScreenProps {
   pockets: Pocket[];
+  hasPaymentPin: boolean;
   initialPreset?: ScannedPayeePreset | null;
   onBackHome: () => void;
+  onSetupPin: (newPin: string) => Promise<void>;
   onExecutePayment: (input: {
     pocketId: string;
     amountRupees: number;
     recipientName: string;
     recipientUpi: string;
     merchantCategory: MerchantCategory;
-    authMethod: 'webauthn' | 'device_lock_demo';
+    paymentPin: string;
     idempotencyKey: string;
     note?: string;
   }) => Promise<{
@@ -26,8 +28,10 @@ interface PaymentPlaygroundScreenProps {
 
 export function PaymentPlaygroundScreen({
   pockets,
+  hasPaymentPin,
   initialPreset,
   onBackHome,
+  onSetupPin,
   onExecutePayment,
 }: PaymentPlaygroundScreenProps) {
   const [recipientName, setRecipientName] = useState(initialPreset?.recipientName ?? 'Pooja Caters');
@@ -96,7 +100,7 @@ export function PaymentPlaygroundScreen({
     setAuthModalOpen(true);
   };
 
-  const handleAuthorize = async (authMethod: 'webauthn' | 'device_lock_demo') => {
+  const handleAuthorize = async (paymentPin: string) => {
     if (!selectedPocket) return;
     const res = await onExecutePayment({
       pocketId: selectedPocket.id,
@@ -104,7 +108,7 @@ export function PaymentPlaygroundScreen({
       recipientName: recipientName.trim(),
       recipientUpi: recipientUpi.trim(),
       merchantCategory,
-      authMethod,
+      paymentPin,
       idempotencyKey,
       note: note.trim() || undefined,
     });
@@ -347,7 +351,7 @@ export function PaymentPlaygroundScreen({
           </div>
         </main>
 
-        {/* Device Lock Sandbox Authorization */}
+        {/* Permanent Payment PIN Sandbox Authorization */}
         {selectedPocket && (
           <DeviceLockAuthModal
             open={authModalOpen}
@@ -355,6 +359,8 @@ export function PaymentPlaygroundScreen({
             recipientName={recipientName}
             pocketName={selectedPocket.name}
             amountRupees={validAmount}
+            hasPaymentPin={hasPaymentPin}
+            onSetupPin={onSetupPin}
             onAuthorize={handleAuthorize}
           />
         )}

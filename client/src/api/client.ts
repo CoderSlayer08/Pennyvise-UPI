@@ -99,7 +99,7 @@ export const api = {
     recipientName: string;
     recipientUpi: string;
     merchantCategory: MerchantCategory;
-    authMethod: 'webauthn' | 'device_lock_demo';
+    paymentPin: string;
     idempotencyKey: string;
     note?: string;
   }): Promise<{
@@ -110,6 +110,19 @@ export const api = {
     executionDisclaimer: string;
   }> {
     return request('/api/payments', {
+      method: 'POST',
+      body: JSON.stringify(input),
+    });
+  },
+
+  deletePocket(pocketId: string): Promise<{ deleted: boolean; pocketId: string }> {
+    return request(`/api/pockets/${encodeURIComponent(pocketId)}`, {
+      method: 'DELETE',
+    });
+  },
+
+  setOrChangePaymentPin(input: { currentPin?: string; newPin: string }): Promise<{ user: UserProfile }> {
+    return request('/api/profile/payment-pin', {
       method: 'POST',
       body: JSON.stringify(input),
     });

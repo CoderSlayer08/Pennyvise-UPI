@@ -37,6 +37,7 @@ interface CreatePocketModalProps {
     cycleType: BudgetCycle;
     budgetLimitRupees: number;
   }) => Promise<void>;
+  onDelete?: () => Promise<void>;
 }
 
 export function CreatePocketModal({
@@ -45,6 +46,7 @@ export function CreatePocketModal({
   editingPocket,
   defaultCycle = 'monthly',
   onSubmit,
+  onDelete,
 }: CreatePocketModalProps) {
   const [name, setName] = useState('');
   const [budget, setBudget] = useState('3000');
@@ -52,6 +54,8 @@ export function CreatePocketModal({
   const [color, setColor] = useState('#F2CA50');
   const [icon, setIcon] = useState('receipt_long');
   const [submitting, setSubmitting] = useState(false);
+  const [confirmingDelete, setConfirmingDelete] = useState(false);
+  const [deleting, setDeleting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -69,6 +73,8 @@ export function CreatePocketModal({
       setColor('#F2CA50');
       setIcon('receipt_long');
     }
+    setConfirmingDelete(false);
+    setDeleting(false);
     setError(null);
   }, [open, editingPocket, defaultCycle]);
 
@@ -218,13 +224,67 @@ export function CreatePocketModal({
           </p>
         )}
 
-        <button
-          type="submit"
-          disabled={submitting}
-          className="w-full py-gutter-md rounded-full bg-dark-primary text-dark-on-primary font-label text-label-lg hover:bg-dark-primary-container disabled:opacity-50 transition-colors"
-        >
-          {submitting ? 'Saving…' : editingPocket ? 'Update Pocket' : 'Save Pocket'}
-        </button>
+        {editingPocket && onDelete ? (
+          <div className="flex flex-col gap-gutter-sm">
+            <div className="grid grid-cols-2 gap-gutter-sm">
+              <button
+                type="submit"
+                disabled={submitting || deleting}
+                className="w-full py-gutter-md rounded-full bg-dark-primary text-dark-on-primary font-label text-label-lg hover:bg-dark-primary-container disabled:opacity-50 transition-colors"
+              >
+                {submitting ? 'Saving…' : 'Update Pocket'}
+              </button>
+
+              {!confirmingDelete ? (
+                <button
+                  type="button"
+                  disabled={submitting || deleting}
+                  onClick={() => setConfirmingDelete(true)}
+                  className="w-full py-gutter-md rounded-full bg-dark-error-container/45 border border-dark-error/50 text-dark-error font-label text-label-lg hover:bg-dark-error-container/70 disabled:opacity-50 transition-colors"
+                >
+                  Delete Pocket
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  disabled={deleting}
+                  onClick={async () => {
+                    setDeleting(true);
+                    setError(null);
+                    try {
+                      await onDelete();
+                      onClose();
+                    } catch (err) {
+                      setError(err instanceof Error ? err.message : 'Unable to delete pocket');
+                      setDeleting(false);
+                    }
+                  }}
+                  className="w-full py-gutter-md rounded-full bg-dark-error text-dark-on-error font-label text-label-lg hover:brightness-110 disabled:opacity-50 transition"
+                >
+                  {deleting ? 'Deleting…' : 'Confirm Delete'}
+                </button>
+              )}
+            </div>
+            {confirmingDelete && (
+              <button
+                type="button"
+                disabled={deleting}
+                onClick={() => setConfirmingDelete(false)}
+                className="text-center font-label text-label-sm text-dark-on-surface-variant hover:text-dark-on-surface"
+              >
+                Cancel delete
+              </button>
+            )}
+          </div>
+        ) : (
+          <button
+            type="submit"
+            disabled={submitting}
+            className="w-full py-gutter-md rounded-full bg-dark-primary text-dark-on-primary font-label text-label-lg hover:bg-dark-primary-container disabled:opacity-50 transition-colors"
+          >
+            {submitting ? 'Saving…' : 'Save Pocket'}
+          </button>
+        )}
       </form>
     </ModalDialog>
   );
