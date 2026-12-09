@@ -19,6 +19,7 @@ interface ProfileScreenProps {
   ) => Promise<void>;
   onSavePaymentPin: (input: { currentPin?: string; newPin: string }) => Promise<void>;
   onOpenInsightsReports: () => void;
+  onLogout: () => Promise<void>;
 }
 
 export function ProfileScreen({
@@ -26,8 +27,12 @@ export function ProfileScreen({
   onUpdateProfile,
   onSavePaymentPin,
   onOpenInsightsReports,
+  onLogout,
 }: ProfileScreenProps) {
   const [editOpen, setEditOpen] = useState(false);
+  const [logoutConfirmOpen, setLogoutConfirmOpen] = useState(false);
+  const [loggingOut, setLoggingOut] = useState(false);
+  const [logoutError, setLogoutError] = useState<string | null>(null);
   const [pinModalOpen, setPinModalOpen] = useState(false);
   const [currentPin, setCurrentPin] = useState('');
   const [newPin, setNewPin] = useState('');
@@ -226,6 +231,29 @@ export function ProfileScreen({
         </ul>
       </section>
 
+      {/* Account Session / Logout */}
+      <section className="flex flex-col gap-gutter-sm">
+        <button
+          type="button"
+          onClick={() => {
+            setLogoutError(null);
+            setLogoutConfirmOpen(true);
+          }}
+          className="w-full rounded-md bg-dark-surface-container-lowest border border-dark-outline-variant px-gutter-lg py-gutter-md flex items-center justify-between text-left hover:border-dark-error/70 hover:bg-dark-error-container/20 transition-colors"
+        >
+          <div className="flex items-center gap-gutter-md">
+            <MaterialIcon name="logout" className="text-dark-error text-title-md" />
+            <div>
+              <span className="font-headline text-title-md text-dark-error block">Log Out</span>
+              <span className="font-label text-label-sm text-dark-on-surface-variant">
+                Sign out of your Pennyvise UPI session
+              </span>
+            </div>
+          </div>
+          <MaterialIcon name="chevron_right" className="text-dark-on-surface-variant text-title-md" />
+        </button>
+      </section>
+
       {/* Edit Profile Modal */}
       <ModalDialog
         open={editOpen}
@@ -390,6 +418,54 @@ export function ProfileScreen({
             {pinSaving ? 'Saving…' : user.hasPaymentPin ? 'Update Permanent PIN' : 'Set Permanent PIN'}
           </button>
         </form>
+      </ModalDialog>
+
+      {/* Logout Confirmation Modal */}
+      <ModalDialog
+        open={logoutConfirmOpen}
+        onClose={() => {
+          if (!loggingOut) setLogoutConfirmOpen(false);
+        }}
+        titleId="logout-confirm-title"
+        title="Log out of Pennyvise UPI?"
+        subtitle="You will be signed out and returned to the sign-in screen."
+        variant="center"
+      >
+        <div className="flex flex-col gap-gutter-md">
+          <p className="font-body text-body-md text-dark-on-surface-variant">
+            Your virtual pockets, spending history, and permanent Sandbox PIN will stay saved for when you sign back in.
+          </p>
+          {logoutError && <p className="text-label-md text-dark-error">{logoutError}</p>}
+          <div className="grid grid-cols-2 gap-gutter-sm">
+            <button
+              type="button"
+              disabled={loggingOut}
+              onClick={() => setLogoutConfirmOpen(false)}
+              className="py-gutter-md rounded-full bg-dark-surface-container-low border border-dark-outline-variant text-dark-on-surface font-label text-label-lg hover:bg-dark-surface-container"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              disabled={loggingOut}
+              onClick={async () => {
+                setLoggingOut(true);
+                setLogoutError(null);
+                try {
+                  await onLogout();
+                  setLogoutConfirmOpen(false);
+                } catch (err) {
+                  setLogoutError(err instanceof Error ? err.message : 'Unable to log out');
+                } finally {
+                  setLoggingOut(false);
+                }
+              }}
+              className="py-gutter-md rounded-full bg-dark-error-container text-dark-on-error-container font-label text-label-lg hover:brightness-110 disabled:opacity-60"
+            >
+              {loggingOut ? 'Logging out…' : 'Log Out'}
+            </button>
+          </div>
+        </div>
       </ModalDialog>
     </>
   );

@@ -298,3 +298,65 @@ test('REQ-001 & REQ-017: Profile updates persist and monthly/3-month reports gen
     await srv.close();
   }
 });
+
+test('Session logout blocks protected endpoints and login restores session with PIN verification', async () => {
+  const srv = await startTestServer();
+  try {
+    // Configure a permanent payment PIN first
+    const pinSetup = await jsonReq<{ user: { hasPaymentPin: boolean } }>(`${srv.baseUrl}/profile/payment-pin`, {
+      method: 'POST',
+      body: JSON.stringify({ newPin: '4321' }),
+    });
+    assert.equal(pinSetup.status, 200);
+    assert.equal(pinSetup.data.user.hasPaymentPin, true);
+
+    // Log out from active session
+    const logoutRes = await jsonReq<{
+      authenticated: boolean;
+      accountHint: { upiHandle: string; hasPaymentPin: boolean };
+    }>(`${srv.baseUrl}/auth/logout`, {
+      method: 'POST',
+    });
+    assert.equal(logoutRes.status, 200);
+    assert.equal(logoutRes.data.authenticated, false);
+    assert.equal(logoutRes.data.accountHint.hasPaymentPin, true);
+
+    // Protected routes must reject while logged out
+    const blockedHome = await jsonReq<{ code: string }>(`${srv.baseUrl}/home`);
+    assert.equal(blockedHome.status, 401);
+    assert.equal(blockedHome.data.code, 'LOGGED_OUT');
+
+    const blockedPockets = await jsonReq<{ code: string }>(`${srv.baseUrl}/pockets`);
+    assert.equal(blockedPockets.status, 401);
+
+    // Wrong PIN or wrong identifier is rejected
+    const badPinLogin = await jsonReq<{ error: string }>(`${srv.baseUrl}/auth/login`, {
+      method: 'POST',
+      body: JSON.stringify({ identifier: 'aarav.sharma@okpennyvise', paymentPin: '9999' }),
+    });
+    assert.equal(badPinLogin.status, 401);
+
+    const badIdLogin = await jsonReq<{ error: string }>(`${srv.baseUrl}/auth/login`, {
+      method: 'POST',
+      body: JSON.stringify({ identifier: 'wrong@okpennyvise', paymentPin: '4321' }),
+    });
+    assert.equal(badIdLogin.status, 401);
+
+    // Valid sign-in restores session
+    const goodLogin = await jsonReq<{ authenticated: boolean; user: { upiHandle: string } }>(
+      `${srv.baseUrl}/auth/login`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ identifier: 'aarav.sharma@okpennyvise', paymentPin: '4321' }),
+      }
+    );
+    assert.equal(goodLogin.status, 200);
+    assert.equal(goodLogin.data.authenticated, true);
+
+    const restoredHome = await jsonReq<{ pockets: unknown[] }>(`${srv.baseUrl}/home`);
+    assert.equal(restoredHome.status, 200);
+    assert.ok(restoredHome.data.pockets.length >= 3);
+  } finally {
+    await srv.close();
+  }
+});

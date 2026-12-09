@@ -140,3 +140,15 @@ export interface ScannedPayeePreset {
   note: string;
   merchantCategory: MerchantCategory;
 }
+
+export interface SessionAccountHint {
+  fullName: string;
+  upiHandle: string;
+  phoneNumber: string;
+  hasPaymentPin: boolean;
+}
+
+export interface SessionStatus {
+  authenticated: boolean;
+  accountHint: SessionAccountHint;
+}

@@ -7,9 +7,20 @@ import type {
   Pocket,
   ReportHistoryItem,
   ReportPreview,
+  SessionStatus,
   Transaction,
   UserProfile,
 } from '../types/pocketpay';
+
+export class ApiError extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+    readonly code?: string
+  ) {
+    super(message);
+  }
+}
 
 async function request<T>(url: string, options?: RequestInit): Promise<T> {
   const res = await fetch(url, {
@@ -18,7 +29,7 @@ async function request<T>(url: string, options?: RequestInit): Promise<T> {
   });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
-    throw new Error(data.error || `Request failed (${res.status})`);
+    throw new ApiError(data.error || `Request failed (${res.status})`, res.status, data.code);
   }
   return data as T;
 }
@@ -37,6 +48,24 @@ export function getInitials(name: string): string {
 }
 
 export const api = {
+  getAuthStatus(): Promise<SessionStatus> {
+    return request<SessionStatus>('/api/auth/status');
+  },
+
+  logout(): Promise<SessionStatus> {
+    return request<SessionStatus>('/api/auth/logout', { method: 'POST' });
+  },
+
+  login(input: { identifier?: string; paymentPin?: string }): Promise<{
+    authenticated: boolean;
+    user: UserProfile;
+  }> {
+    return request('/api/auth/login', {
+      method: 'POST',
+      body: JSON.stringify(input),
+    });
+  },
+
   getHome(): Promise<HomeData> {
     return request<HomeData>('/api/home');
   },

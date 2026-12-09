@@ -16,6 +16,18 @@ export interface UserProfileDto {
   updatedAt: string;
 }
 
+export interface SessionAccountHint {
+  fullName: string;
+  upiHandle: string;
+  phoneNumber: string;
+  hasPaymentPin: boolean;
+}
+
+export interface SessionStatusDto {
+  authenticated: boolean;
+  accountHint: SessionAccountHint;
+}
+
 interface RawUserRow {
   id: string;
   full_name: string;
@@ -29,6 +41,7 @@ interface RawUserRow {
   payment_pin_hash: string | null;
   payment_pin_salt: string | null;
   payment_pin_updated_at: string | null;
+  session_active: number;
   updated_at: string;
 }
 
@@ -137,6 +150,73 @@ export class ProfileService {
       hasPin: true,
       valid: verifyPaymentPin(pin, existing.payment_pin_hash, existing.payment_pin_salt),
     };
+  }
+
+  isSessionActive(): boolean {
+    const row = this.db.prepare('SELECT session_active FROM users LIMIT 1').get() as
+      | { session_active?: number }
+      | undefined;
+    return row ? Boolean(row.session_active) : false;
+  }
+
+  getSessionStatus(): SessionStatusDto {
+    const row = this.db.prepare('SELECT * FROM users LIMIT 1').get() as unknown as RawUserRow | undefined;
+    if (!row) {
+      throw new Error('No user profile found in database');
+    }
+    return {
+      authenticated: Boolean(row.session_active),
+      accountHint: {
+        fullName: row.full_name,
+        upiHandle: row.upi_handle,
+        phoneNumber: row.phone_number,
+        hasPaymentPin: Boolean(row.payment_pin_hash && row.payment_pin_salt),
+      },
+    };
+  }
+
+  logout(userId: string): SessionStatusDto {
+    const nowIso = new Date().toISOString();
+    this.db
+      .prepare('UPDATE users SET session_active = 0, updated_at = ? WHERE id = ?')
+      .run(nowIso, userId);
+    return this.getSessionStatus();
+  }
+
+  login(input: { identifier?: string; paymentPin?: string }): UserProfileDto {
+    const row = this.db.prepare('SELECT * FROM users LIMIT 1').get() as unknown as RawUserRow | undefined;
+    if (!row) {
+      throw new Error('No user profile found in database');
+    }
+
+    const trimmedIdentifier = input.identifier?.trim().toLowerCase();
+    if (trimmedIdentifier) {
+      const normalizedPhone = row.phone_number.toLowerCase().replace(/\s+/g, '');
+      const inputPhone = trimmedIdentifier.replace(/\s+/g, '');
+      const matches =
+        trimmedIdentifier === row.email.toLowerCase() ||
+        trimmedIdentifier === row.upi_handle.toLowerCase() ||
+        inputPhone === normalizedPhone;
+      if (!matches) {
+        const err = new Error('No Pennyvise UPI account matches that phone, email, or UPI ID.');
+        (err as Error & { statusCode?: number }).statusCode = 401;
+        throw err;
+      }
+    }
+
+    if (row.payment_pin_hash && row.payment_pin_salt) {
+      if (!input.paymentPin || !verifyPaymentPin(input.paymentPin, row.payment_pin_hash, row.payment_pin_salt)) {
+        const err = new Error('Incorrect permanent payment PIN.');
+        (err as Error & { statusCode?: number }).statusCode = 401;
+        throw err;
+      }
+    }
+
+    const nowIso = new Date().toISOString();
+    this.db
+      .prepare('UPDATE users SET session_active = 1, updated_at = ? WHERE id = ?')
+      .run(nowIso, row.id);
+    return this.getActiveUser();
   }
 
   private mapUser(row: RawUserRow): UserProfileDto {

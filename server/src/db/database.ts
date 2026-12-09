@@ -30,6 +30,7 @@ export function runMigrations(db: DatabaseSync): void {
       payment_pin_hash TEXT,
       payment_pin_salt TEXT,
       payment_pin_updated_at TEXT,
+      session_active INTEGER NOT NULL DEFAULT 1,
       created_at TEXT NOT NULL,
       updated_at TEXT NOT NULL
     );
@@ -102,6 +103,9 @@ export function runMigrations(db: DatabaseSync): void {
   }
   if (!existingNames.has('payment_pin_updated_at')) {
     db.exec('ALTER TABLE users ADD COLUMN payment_pin_updated_at TEXT;');
+  }
+  if (!existingNames.has('session_active')) {
+    db.exec('ALTER TABLE users ADD COLUMN session_active INTEGER NOT NULL DEFAULT 1;');
   }
 }
 

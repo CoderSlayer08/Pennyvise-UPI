@@ -59,6 +59,11 @@ const paymentPinSchema = z.object({
   newPin: z.string().regex(/^(\d{4}|\d{6})$/, 'New PIN must be 4 or 6 digits'),
 });
 
+const loginSchema = z.object({
+  identifier: z.string().trim().max(120).optional(),
+  paymentPin: z.string().regex(/^(\d{4}|\d{6})$/, 'PIN must be 4 or 6 digits').optional(),
+});
+
 const updateProfileSchema = z.object({
   fullName: z.string().trim().min(1).max(80).optional(),
   phoneNumber: z.string().trim().min(6).max(24).optional(),
@@ -78,6 +83,46 @@ export function createApiRouter(services: ApiServices): Router {
 
   router.get('/health', (_req: Request, res: Response) => {
     res.json({ status: 'ok', paymentMode: services.paymentMode });
+  });
+
+  router.get('/auth/status', (_req: Request, res: Response) => {
+    res.json(services.profileService.getSessionStatus());
+  });
+
+  router.post('/auth/logout', (_req: Request, res: Response) => {
+    const user = services.profileService.getActiveUser();
+    const status = services.profileService.logout(user.id);
+    res.json(status);
+  });
+
+  router.post('/auth/login', (req: Request, res: Response) => {
+    const parsed = loginSchema.safeParse(req.body ?? {});
+    if (!parsed.success) {
+      res.status(400).json({ error: 'Invalid sign-in details', details: parsed.error.flatten() });
+      return;
+    }
+    try {
+      const user = services.profileService.login(parsed.data);
+      res.json({ authenticated: true, user });
+    } catch (err) {
+      const code = (err as { statusCode?: number }).statusCode ?? 401;
+      res.status(code).json({ error: err instanceof Error ? err.message : 'Unable to sign in' });
+    }
+  });
+
+  router.use((req: Request, res: Response, next) => {
+    if (req.path === '/health' || req.path.startsWith('/auth/')) {
+      next();
+      return;
+    }
+    if (!services.profileService.isSessionActive()) {
+      res.status(401).json({
+        error: 'Session logged out. Please sign in to continue.',
+        code: 'LOGGED_OUT',
+      });
+      return;
+    }
+    next();
   });
 
   router.get('/home', (_req: Request, res: Response) => {

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { api } from './api/client';
+import { ApiError, api } from './api/client';
 import { AppShell, type ActiveRoute } from './components/AppShell';
 import { CreatePocketModal } from './components/CreatePocketModal';
 import { ModalDialog } from './components/ModalDialog';
@@ -10,12 +10,14 @@ import { PocketDetailScreen } from './screens/PocketDetailScreen';
 import { PaymentPlaygroundScreen } from './screens/PaymentPlaygroundScreen';
 import { InsightsScreen } from './screens/InsightsScreen';
 import { ProfileScreen } from './screens/ProfileScreen';
+import { LoginScreen } from './screens/LoginScreen';
 import type {
   BudgetCycle,
   HomeData,
   MerchantCategory,
   Pocket,
   ScannedPayeePreset,
+  SessionAccountHint,
   Transaction,
 } from './types/pocketpay';
 
@@ -24,6 +26,8 @@ export function App() {
   const [homeData, setHomeData] = useState<HomeData | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [loggedOut, setLoggedOut] = useState(false);
+  const [accountHint, setAccountHint] = useState<SessionAccountHint | null>(null);
 
   const [selectedPocketId, setSelectedPocketId] = useState<string | null>(null);
   const [pocketDetail, setPocketDetail] = useState<{ pocket: Pocket; transactions: Transaction[] } | null>(null);
@@ -38,8 +42,17 @@ export function App() {
     try {
       const data = await api.getHome();
       setHomeData(data);
+      setLoggedOut(false);
       setLoadError(null);
     } catch (err) {
+      if (err instanceof ApiError && (err.status === 401 || err.code === 'LOGGED_OUT')) {
+        const status = await api.getAuthStatus().catch(() => null);
+        if (status) setAccountHint(status.accountHint);
+        setHomeData(null);
+        setLoggedOut(true);
+        setLoadError(null);
+        return;
+      }
       setLoadError(err instanceof Error ? err.message : 'Unable to reach Pennyvise UPI API');
     } finally {
       setLoading(false);
@@ -90,6 +103,20 @@ export function App() {
           </button>
         </div>
       </div>
+    );
+  }
+
+  if (loggedOut) {
+    return (
+      <LoginScreen
+        accountHint={accountHint}
+        onLogin={async (input) => {
+          await api.login(input);
+          setLoading(true);
+          setRoute('home');
+          await refreshHome();
+        }}
+      />
     );
   }
 
@@ -206,6 +233,19 @@ export function App() {
             await refreshHome();
           }}
           onOpenInsightsReports={() => setRoute('insights')}
+          onLogout={async () => {
+            const status = await api.logout();
+            setAccountHint(status.accountHint);
+            setScannerOpen(false);
+            setCreatePocketOpen(false);
+            setPocketInfoOpen(false);
+            setPocketDetail(null);
+            setSelectedPocketId(null);
+            setPayPreset(null);
+            setHomeData(null);
+            setRoute('home');
+            setLoggedOut(true);
+          }}
         />
       )}
 
