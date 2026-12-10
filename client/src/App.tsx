@@ -19,7 +19,7 @@ import type {
   ScannedPayeePreset,
   SessionAccountHint,
   Transaction,
-} from './types/pocketpay';
+} from './types/pennyvise';
 
 export function App() {
   const [route, setRoute] = useState<ActiveRoute>('home');

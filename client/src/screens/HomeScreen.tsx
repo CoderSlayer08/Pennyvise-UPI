@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { MaterialIcon } from '../components/MaterialIcon';
 import { QRModal } from '../components/QRModal';
 import { formatInrFromPaise } from '../api/client';
-import type { HomeData } from '../types/pocketpay';
+import type { HomeData } from '../types/pennyvise';
 
 interface HomeScreenProps {
   data: HomeData;

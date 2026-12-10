@@ -1,8 +1,8 @@
 {
-  "name": "pocketpay-upi-wallet",
+  "name": "pennyvise-upi",
   "version": "1.0.0",
   "private": true,
-  "description": "PocketPay — FamPay-inspired virtual pocket UPI budgeting wallet (Sandbox/Demo)",
+  "description": "Pennyvise UPI — FamPay-inspired virtual pocket UPI budgeting wallet (Sandbox/Demo)",
   "scripts": {
     "dev:server": "npm --prefix server run dev",
     "dev:client": "npm --prefix client run dev",

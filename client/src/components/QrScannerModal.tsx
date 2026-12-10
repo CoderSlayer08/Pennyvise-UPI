@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import jsQR from 'jsqr';
 import { MaterialIcon } from './MaterialIcon';
 import { ModalDialog } from './ModalDialog';
-import type { ScannedPayeePreset } from '../types/pocketpay';
+import type { ScannedPayeePreset } from '../types/pennyvise';
 
 interface QrScannerModalProps {
   open: boolean;

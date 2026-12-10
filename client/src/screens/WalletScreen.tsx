@@ -1,6 +1,6 @@
 import { MaterialIcon } from '../components/MaterialIcon';
 import { formatInrFromPaise } from '../api/client';
-import type { Pocket } from '../types/pocketpay';
+import type { Pocket } from '../types/pennyvise';
 
 interface WalletScreenProps {
   pockets: Pocket[];

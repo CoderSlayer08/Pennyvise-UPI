@@ -6,8 +6,8 @@
 
 ## 1. Confirmed Stack (Updated with UI Reference)
 
-- **Frontend**: **React + TypeScript + Vite + Tailwind CSS** implementing the supplied `PocketPay — Complete Antigravity UI Reference` (dark charcoal `#151310` surfaces, warm gold `#F2CA50` / `#D4AF37` accents, `Red Hat Text` / `Radio Canada Big` / `Spline Sans Mono`, `Material Symbols Outlined`, mobile-first `390px` shell with responsive desktop layout).
-  - *Note*: Flutter SDK is not installed in the workspace environment, and the supplied `PocketPay` UI Reference explicitly specifies rebuilding the six supplied HTML screens as reusable React components.
+- **Frontend**: **React + TypeScript + Vite + Tailwind CSS** for **Pennyvise UPI** (deep navy `#101221` / `#0B0D1C` surfaces, periwinkle/cobalt-indigo `#BDC2FF` / `#7B88FF` accents, `Red Hat Text` / `Radio Canada Big` / `Spline Sans Mono`, `Material Symbols Outlined`, mobile-first `390px` shell with floating pill bottom bar).
+  - *Note*: Flutter SDK is not installed in the workspace environment, and the web reference was rebuilt as reusable React components.
 - **Backend API**: **Node.js + TypeScript REST API** (Express with strict Zod validation and clean separation of routes, domain services, and repositories).
 - **Database**: **SQLite** (Node 24 built-in `node:sqlite` with parameterized queries and schema migrations) for zero-config local persistence.
 - **Auth & Lock-Screen Simulation (Sandbox Mode)**: Device-level WebAuthn / Device-Lock Sandbox confirmation modal. Zero plaintext UPI PINs, OTPs, or OS passwords are ever collected or stored.

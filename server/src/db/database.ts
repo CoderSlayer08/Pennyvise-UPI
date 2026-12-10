@@ -157,7 +157,7 @@ function seedIfEmpty(db: DatabaseSync): void {
   };
 
   // Seed transactions totaling ₹1,550 in Food and ₹1,150 in Going Out (₹2,700 total)
-  // matching the exact figures shown in PocketPay UI Reference screens.
+  // matching the exact figures shown in Pennyvise UPI UI Reference screens.
   const txSeeds = [
     {
       id: crypto.randomUUID(),

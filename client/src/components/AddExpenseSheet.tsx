@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { ModalDialog } from './ModalDialog';
-import type { MerchantCategory } from '../types/pocketpay';
+import type { MerchantCategory } from '../types/pennyvise';
 
 interface AddExpenseSheetProps {
   open: boolean;

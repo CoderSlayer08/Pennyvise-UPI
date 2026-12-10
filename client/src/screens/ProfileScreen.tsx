@@ -2,7 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { MaterialIcon } from '../components/MaterialIcon';
 import { ModalDialog } from '../components/ModalDialog';
 import { getInitials } from '../api/client';
-import type { BudgetCycle, UserProfile } from '../types/pocketpay';
+import type { BudgetCycle, UserProfile } from '../types/pennyvise';
 
 interface ProfileScreenProps {
   user: UserProfile;

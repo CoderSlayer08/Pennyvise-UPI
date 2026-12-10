@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { MaterialIcon } from '../components/MaterialIcon';
 import { DeviceLockAuthModal } from '../components/DeviceLockAuthModal';
 import { formatInrFromPaise, getInitials } from '../api/client';
-import type { MerchantCategory, Pocket, ScannedPayeePreset } from '../types/pocketpay';
+import type { MerchantCategory, Pocket, ScannedPayeePreset } from '../types/pennyvise';
 
 interface PaymentPlaygroundScreenProps {
   pockets: Pocket[];

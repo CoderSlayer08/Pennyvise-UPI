@@ -1,5 +1,5 @@
 {
-  "name": "pocketpay-server",
+  "name": "pennyvise-upi-server",
   "version": "1.0.0",
   "private": true,
   "type": "module",

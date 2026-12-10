@@ -10,7 +10,7 @@ import type {
   SessionStatus,
   Transaction,
   UserProfile,
-} from '../types/pocketpay';
+} from '../types/pennyvise';
 
 export class ApiError extends Error {
   constructor(

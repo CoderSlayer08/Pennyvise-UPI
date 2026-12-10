@@ -1,7 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { ModalDialog } from './ModalDialog';
 import { MaterialIcon } from './MaterialIcon';
-import type { BudgetCycle, Pocket } from '../types/pocketpay';
+import type { BudgetCycle, Pocket } from '../types/pennyvise';
 
 export const POCKET_COLOR_PRESETS = [
   { label: 'Warm Gold', hex: '#F2CA50' },

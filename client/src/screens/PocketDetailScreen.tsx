@@ -3,7 +3,7 @@ import { MaterialIcon } from '../components/MaterialIcon';
 import { AddExpenseSheet } from '../components/AddExpenseSheet';
 import { CreatePocketModal } from '../components/CreatePocketModal';
 import { formatInrFromPaise } from '../api/client';
-import type { BudgetCycle, MerchantCategory, Pocket, Transaction } from '../types/pocketpay';
+import type { BudgetCycle, MerchantCategory, Pocket, Transaction } from '../types/pennyvise';
 
 interface PocketDetailScreenProps {
   pocket: Pocket;

@@ -1,7 +1,7 @@
 import { useMemo, useState, type FormEvent } from 'react';
 import { MaterialIcon } from '../components/MaterialIcon';
 import { getInitials } from '../api/client';
-import type { BudgetCycle, SessionAccountHint } from '../types/pocketpay';
+import type { BudgetCycle, SessionAccountHint } from '../types/pennyvise';
 
 interface LoginScreenProps {
   accountHint: SessionAccountHint | null;

@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { MaterialIcon } from '../components/MaterialIcon';
 import { ModalDialog } from '../components/ModalDialog';
 import { api, formatInrFromPaise } from '../api/client';
-import type { InsightsPeriod, InsightsReport, ReportHistoryItem, ReportPreview } from '../types/pocketpay';
+import type { InsightsPeriod, InsightsReport, ReportHistoryItem, ReportPreview } from '../types/pennyvise';
 
 export function InsightsScreen() {
   const [period, setPeriod] = useState<InsightsPeriod>('monthly');
