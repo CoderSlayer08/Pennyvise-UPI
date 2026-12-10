@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import jsQR from 'jsqr';
+import { checkNetworkQuality } from '../api/client';
 import { MaterialIcon } from './MaterialIcon';
 import { ModalDialog } from './ModalDialog';
 import type { ScannedPayeePreset } from '../types/pennyvise';
@@ -13,7 +14,18 @@ interface QrScannerModalProps {
   onManualPay?: () => void;
 }
 
-type CameraStatus = 'idle' | 'starting' | 'active' | 'denied' | 'unavailable' | 'error';
+type CameraStatus =
+  | 'idle'
+  | 'starting'
+  | 'active'
+  | 'denied'
+  | 'unavailable'
+  | 'network_error'
+  | 'scan_timeout'
+  | 'error';
+
+const CAMERA_START_TIMEOUT_MS = 8000;
+const SCAN_WATCHDOG_TIMEOUT_MS = 8000;
 
 interface BarcodeDetectorResult {
   rawValue?: string;
@@ -124,6 +136,15 @@ export function QrScannerModal({
     setTorchSupported(false);
   }, []);
 
+  const reportNetworkError = useCallback(
+    (reason?: string) => {
+      stopCamera();
+      setCameraStatus('network_error');
+      setCameraMessage(reason ?? "Can't scan QR. Please go to a better network area.");
+    },
+    [stopCamera]
+  );
+
   useEffect(() => {
     setTorchOn(initialFlashlightOn);
   }, [initialFlashlightOn]);
@@ -139,12 +160,45 @@ export function QrScannerModal({
     }
 
     let cancelled = false;
+    let startTimeoutId: number | undefined;
+
+    const handleNetworkDegraded = async () => {
+      if (cancelled) return;
+      if (navigator.onLine === false) {
+        reportNetworkError();
+        return;
+      }
+      const net = await checkNetworkQuality(2500);
+      if (!cancelled && (!net.ok || net.slow)) {
+        reportNetworkError(net.reason);
+      }
+    };
+
+    const navConn = (
+      navigator as Navigator & {
+        connection?: { addEventListener?: (t: string, fn: () => void) => void; removeEventListener?: (t: string, fn: () => void) => void };
+      }
+    ).connection;
+
+    const onOffline = () => reportNetworkError();
+    const onConnChange = () => void handleNetworkDegraded();
+
+    window.addEventListener('offline', onOffline);
+    navConn?.addEventListener?.('change', onConnChange);
 
     async function startCamera() {
       stopCamera();
       setCameraStatus('starting');
       setCameraMessage(null);
       setScanFeedback(null);
+
+      // Verify network readiness before starting continuous scan
+      const net = await checkNetworkQuality(3500);
+      if (cancelled) return;
+      if (!net.ok || net.slow) {
+        reportNetworkError(net.reason);
+        return;
+      }
 
       if (!navigator.mediaDevices?.getUserMedia) {
         setCameraStatus('unavailable');
@@ -153,6 +207,14 @@ export function QrScannerModal({
         );
         return;
       }
+
+      startTimeoutId = window.setTimeout(() => {
+        if (cancelled) return;
+        cancelled = true;
+        stopCamera();
+        setCameraStatus('error');
+        setCameraMessage('Camera took too long to start. Tap Retry Scan or upload a QR image below.');
+      }, CAMERA_START_TIMEOUT_MS);
 
       try {
         let stream: MediaStream;
@@ -169,6 +231,8 @@ export function QrScannerModal({
           // Fallback for desktop webcams that reject facingMode/resolution constraints
           stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
         }
+
+        if (startTimeoutId !== undefined) window.clearTimeout(startTimeoutId);
 
         if (cancelled) {
           for (const track of stream.getTracks()) track.stop();
@@ -199,6 +263,7 @@ export function QrScannerModal({
           setCameraStatus('active');
         }
       } catch (err) {
+        if (startTimeoutId !== undefined) window.clearTimeout(startTimeoutId);
         if (cancelled) return;
         const name = err instanceof DOMException ? err.name : '';
         if (name === 'NotAllowedError' || name === 'PermissionDeniedError') {
@@ -223,26 +288,36 @@ export function QrScannerModal({
 
     return () => {
       cancelled = true;
+      if (startTimeoutId !== undefined) window.clearTimeout(startTimeoutId);
+      window.removeEventListener('offline', onOffline);
+      navConn?.removeEventListener?.('change', onConnChange);
       stopCamera();
     };
-  }, [open, facingMode, retryToken, stopCamera]);
+  }, [open, facingMode, retryToken, stopCamera, reportNetworkError]);
 
   const handleDecodedString = useCallback(
-    (rawValue: string) => {
+    async (rawValue: string): Promise<boolean> => {
       const parsed = parseUpiQrPayload(rawValue);
       if (!parsed) {
         setScanFeedback(`Scanned code ("${rawValue.slice(0, 48)}") is not a valid UPI QR or VPA.`);
         return false;
       }
+
+      const net = await checkNetworkQuality(3500);
+      if (!net.ok || net.slow) {
+        reportNetworkError(net.reason);
+        return true;
+      }
+
       stopCamera();
       onClose();
       onScanned(parsed);
       return true;
     },
-    [onClose, onScanned, stopCamera]
+    [onClose, onScanned, stopCamera, reportNetworkError]
   );
 
-  // Continuous live frame decoding while camera is active
+  // Continuous live frame decoding + timeout watchdog while camera is active
   useEffect(() => {
     if (!open || cameraStatus !== 'active') return;
 
@@ -252,6 +327,21 @@ export function QrScannerModal({
       typeof window !== 'undefined' && window.BarcodeDetector
         ? new window.BarcodeDetector({ formats: ['qr_code'] })
         : null;
+
+    const watchdogTimer = window.setTimeout(async () => {
+      if (!active) return;
+      active = false;
+      const net = await checkNetworkQuality(2500);
+      if (!net.ok || net.slow) {
+        reportNetworkError(net.reason);
+      } else {
+        stopCamera();
+        setCameraStatus('scan_timeout');
+        setCameraMessage(
+          "Can't scan QR right now. Check lighting, hold the QR steady, or go to a better network area and tap Retry Scan."
+        );
+      }
+    }, SCAN_WATCHDOG_TIMEOUT_MS);
 
     const scanFrame = async () => {
       if (!active || scanning) return;
@@ -266,7 +356,10 @@ export function QrScannerModal({
           const codes = await detector.detect(video).catch(() => []);
           const matched = codes.find((c) => c.rawValue && c.rawValue.trim().length > 0);
           if (matched?.rawValue && active) {
-            if (handleDecodedString(matched.rawValue)) return;
+            if (await handleDecodedString(matched.rawValue)) {
+              active = false;
+              return;
+            }
           }
         }
 
@@ -284,7 +377,9 @@ export function QrScannerModal({
             const imageData = ctx.getImageData(0, 0, w, h);
             const result = jsQR(imageData.data, w, h, { inversionAttempts: 'attemptBoth' });
             if (result?.data && active) {
-              handleDecodedString(result.data);
+              if (await handleDecodedString(result.data)) {
+                active = false;
+              }
             }
           }
         }
@@ -300,8 +395,9 @@ export function QrScannerModal({
     return () => {
       active = false;
       window.clearInterval(timer);
+      window.clearTimeout(watchdogTimer);
     };
-  }, [open, cameraStatus, handleDecodedString]);
+  }, [open, cameraStatus, handleDecodedString, stopCamera, reportNetworkError]);
 
   const handleToggleTorch = async () => {
     const next = !torchOn;
@@ -340,7 +436,7 @@ export function QrScannerModal({
         const detected = await detector.detect(canvas).catch(() => []);
         const hit = detected.find((d) => d.rawValue);
         if (hit?.rawValue) {
-          handleDecodedString(hit.rawValue);
+          await handleDecodedString(hit.rawValue);
           return;
         }
       }
@@ -348,7 +444,7 @@ export function QrScannerModal({
       const imgData = ctx.getImageData(0, 0, w, h);
       const result = jsQR(imgData.data, w, h, { inversionAttempts: 'attemptBoth' });
       if (result?.data) {
-        handleDecodedString(result.data);
+        await handleDecodedString(result.data);
         return;
       }
 
@@ -358,10 +454,15 @@ export function QrScannerModal({
     }
   };
 
-  const handleManualSubmit = () => {
+  const handleManualSubmit = async () => {
     const parsed = parseUpiQrPayload(manualInput);
     if (!parsed) {
       setManualError('Enter a valid upi://pay?... link or UPI ID (e.g., shop@okaxis).');
+      return;
+    }
+    const net = await checkNetworkQuality(3500);
+    if (!net.ok || net.slow) {
+      setManualError(net.reason ?? "Can't scan QR. Please go to a better network area.");
       return;
     }
     setManualError(null);
@@ -388,7 +489,7 @@ export function QrScannerModal({
         {/* Live Camera Viewfinder */}
         <div
           className={`relative w-full aspect-square rounded-xl overflow-hidden bg-dark-surface-container-lowest border-2 transition-colors ${
-            torchOn ? 'border-dark-primary shadow-[0_0_24px_rgba(242,202,80,0.2)]' : 'border-dark-outline-variant'
+            torchOn ? 'border-dark-primary shadow-[0_0_24px_rgba(189,194,255,0.22)]' : 'border-dark-outline-variant'
           }`}
         >
           <video
@@ -413,22 +514,40 @@ export function QrScannerModal({
             </div>
           )}
 
-          {/* Camera Status Overlays (Starting / Permission Denied / Error) */}
+          {/* Camera Status Overlays (Starting / Network Error / Timeout / Permission Denied / Error) */}
           {cameraStatus !== 'active' && (
             <div className="absolute inset-0 p-gutter-xl flex flex-col items-center justify-center text-center gap-gutter-md bg-dark-surface-container-low">
-              <div className="w-12 h-12 rounded-full bg-dark-secondary-container text-dark-primary flex items-center justify-center">
+              <div
+                className={`w-12 h-12 rounded-full flex items-center justify-center ${
+                  cameraStatus === 'network_error' || cameraStatus === 'scan_timeout'
+                    ? 'bg-dark-error-container text-dark-on-error-container'
+                    : 'bg-dark-secondary-container text-dark-primary'
+                }`}
+              >
                 <MaterialIcon
-                  name={cameraStatus === 'starting' ? 'photo_camera' : 'videocam_off'}
+                  name={
+                    cameraStatus === 'starting'
+                      ? 'photo_camera'
+                      : cameraStatus === 'network_error'
+                        ? 'wifi_off'
+                        : cameraStatus === 'scan_timeout'
+                          ? 'qr_code_scanner'
+                          : 'videocam_off'
+                  }
                   className="text-headline-md"
                 />
               </div>
               <div className="flex flex-col gap-1">
                 <p className="font-headline text-title-md text-dark-on-surface">
                   {cameraStatus === 'starting'
-                    ? 'Starting camera…'
-                    : cameraStatus === 'denied'
-                      ? 'Camera Access Blocked'
-                      : 'Camera Unavailable'}
+                    ? 'Checking network & starting camera…'
+                    : cameraStatus === 'network_error'
+                      ? "Can't Scan QR"
+                      : cameraStatus === 'scan_timeout'
+                        ? 'Scan Timed Out'
+                        : cameraStatus === 'denied'
+                          ? 'Camera Access Blocked'
+                          : 'Camera Unavailable'}
                 </p>
                 <p className="font-body text-body-md text-dark-on-surface-variant text-pretty">
                   {cameraMessage ?? 'Allow camera permission when prompted by your browser.'}
@@ -440,7 +559,9 @@ export function QrScannerModal({
                   onClick={() => setRetryToken((n) => n + 1)}
                   className="px-gutter-lg py-gutter-sm rounded-full bg-dark-primary text-dark-on-primary font-label text-label-lg hover:bg-dark-primary-container"
                 >
-                  Retry Camera
+                  {cameraStatus === 'network_error' || cameraStatus === 'scan_timeout'
+                    ? 'Retry Scan'
+                    : 'Retry Camera'}
                 </button>
               )}
             </div>
@@ -527,7 +648,7 @@ export function QrScannerModal({
             {manualError && <p className="text-label-md text-dark-error">{manualError}</p>}
             <button
               type="button"
-              onClick={handleManualSubmit}
+              onClick={() => void handleManualSubmit()}
               className="w-full py-gutter-sm rounded-full bg-dark-primary text-dark-on-primary font-label text-label-lg hover:bg-dark-primary-container"
             >
               Continue to Pay

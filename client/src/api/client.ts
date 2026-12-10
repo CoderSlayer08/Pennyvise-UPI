@@ -22,16 +22,114 @@ export class ApiError extends Error {
   }
 }
 
-async function request<T>(url: string, options?: RequestInit): Promise<T> {
-  const res = await fetch(url, {
-    headers: { 'Content-Type': 'application/json', ...(options?.headers ?? {}) },
-    ...options,
-  });
+export interface NetworkConnectionLike {
+  effectiveType?: string;
+  downlink?: number;
+  rtt?: number;
+}
+
+export interface NetworkHealthResult {
+  ok: boolean;
+  slow: boolean;
+  latencyMs: number;
+  reason?: string;
+}
+
+async function request<T>(
+  url: string,
+  options?: RequestInit & { timeoutMs?: number }
+): Promise<T> {
+  const timeoutMs = options?.timeoutMs ?? 10000;
+  const controller = new AbortController();
+  const timer = window.setTimeout(() => controller.abort(), timeoutMs);
+
+  let res: Response;
+  try {
+    res = await fetch(url, {
+      ...options,
+      signal: options?.signal ?? controller.signal,
+      headers: { 'Content-Type': 'application/json', ...(options?.headers ?? {}) },
+    });
+  } catch (err) {
+    if (err instanceof DOMException && err.name === 'AbortError') {
+      throw new ApiError(
+        'Request timed out in slow network. Please go to a better network area and try again.',
+        0,
+        'NETWORK_TIMEOUT'
+      );
+    }
+    throw new ApiError(
+      'Unable to reach server. Please check your internet connection or move to a better network area.',
+      0,
+      'NETWORK_ERROR'
+    );
+  } finally {
+    window.clearTimeout(timer);
+  }
+
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
     throw new ApiError(data.error || `Request failed (${res.status})`, res.status, data.code);
   }
   return data as T;
+}
+
+export async function checkNetworkQuality(timeoutMs = 3500): Promise<NetworkHealthResult> {
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    return {
+      ok: false,
+      slow: true,
+      latencyMs: 0,
+      reason: "Can't scan QR. Please go to a better network area.",
+    };
+  }
+
+  const navWithConn = navigator as Navigator & { connection?: NetworkConnectionLike };
+  const conn = navWithConn.connection;
+  if (
+    conn &&
+    (conn.effectiveType === 'slow-2g' ||
+      conn.effectiveType === '2g' ||
+      (typeof conn.rtt === 'number' && conn.rtt > 1800) ||
+      (typeof conn.downlink === 'number' && conn.downlink > 0 && conn.downlink < 0.25))
+  ) {
+    return {
+      ok: false,
+      slow: true,
+      latencyMs: conn.rtt ?? timeoutMs,
+      reason: "Can't scan QR. Please go to a better network area.",
+    };
+  }
+
+  const controller = new AbortController();
+  const timer = window.setTimeout(() => controller.abort(), timeoutMs);
+  const start = performance.now();
+
+  try {
+    const res = await fetch(`/api/health?t=${Date.now()}`, {
+      cache: 'no-store',
+      signal: controller.signal,
+    });
+    const latencyMs = Math.round(performance.now() - start);
+    if (!res.ok || latencyMs > 2500) {
+      return {
+        ok: false,
+        slow: true,
+        latencyMs,
+        reason: "Can't scan QR. Please go to a better network area.",
+      };
+    }
+    return { ok: true, slow: false, latencyMs };
+  } catch {
+    return {
+      ok: false,
+      slow: true,
+      latencyMs: timeoutMs,
+      reason: "Can't scan QR. Please go to a better network area.",
+    };
+  } finally {
+    window.clearTimeout(timer);
+  }
 }
 
 export function formatInrFromPaise(paise: number): string {
