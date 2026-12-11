@@ -1,6 +1,6 @@
 import { createApp } from './app.js';
 
-const { app, env, reportService, profileService } = createApp();
+const { app, env, store, reportService, profileService } = createApp();
 
 /**
  * Checks once per hour whether today is the last day of the month (or quarter-end month: Mar/Jun/Sep/Dec)
@@ -17,7 +17,7 @@ function startReportScheduler(): void {
       const isLastDayOfMonth = tomorrow.getDate() === 1;
       if (!isLastDayOfMonth) return;
 
-      const user = profileService.getActiveUser();
+      const user = await profileService.getActiveUser();
       if (!user.emailReportsEnabled) return;
 
       await reportService.sendOrSaveReport(user.id, 'monthly', now);
@@ -33,7 +33,9 @@ function startReportScheduler(): void {
   setInterval(checkAndDispatch, 60 * 60 * 1000).unref();
 }
 
-app.listen(env.port, () => {
-  console.log(`Pennyvise UPI API listening on http://localhost:${env.port} (${env.paymentMode} mode)`);
+app.listen(env.port, '0.0.0.0', () => {
+  console.log(
+    `Pennyvise UPI API listening on http://0.0.0.0:${env.port} (${env.paymentMode} mode, db: ${store.kind})`
+  );
   startReportScheduler();
 });

@@ -2,13 +2,22 @@ import { useEffect, useState } from 'react';
 import { MaterialIcon } from '../components/MaterialIcon';
 import { ModalDialog } from '../components/ModalDialog';
 import { api, formatInrFromPaise } from '../api/client';
-import type { InsightsPeriod, InsightsReport, ReportHistoryItem, ReportPreview } from '../types/pennyvise';
+import type {
+  AiBudgetAdvice,
+  InsightsPeriod,
+  InsightsReport,
+  ReportHistoryItem,
+  ReportPreview,
+} from '../types/pennyvise';
 
 export function InsightsScreen() {
   const [period, setPeriod] = useState<InsightsPeriod>('monthly');
   const [insights, setInsights] = useState<InsightsReport | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+
+  const [aiAdvice, setAiAdvice] = useState<AiBudgetAdvice | null>(null);
+  const [aiLoading, setAiLoading] = useState(true);
 
   const [reportModalOpen, setReportModalOpen] = useState(false);
   const [reportType, setReportType] = useState<'monthly' | 'quarterly'>('monthly');
@@ -20,7 +29,9 @@ export function InsightsScreen() {
   useEffect(() => {
     let active = true;
     setLoading(true);
+    setAiLoading(true);
     setError(null);
+
     api
       .getInsights(period)
       .then((res) => {
@@ -32,10 +43,35 @@ export function InsightsScreen() {
       .finally(() => {
         if (active) setLoading(false);
       });
+
+    api
+      .getAiBudgetAdvice(period)
+      .then((res) => {
+        if (active) setAiAdvice(res.advice);
+      })
+      .catch(() => {
+        if (active) setAiAdvice(null);
+      })
+      .finally(() => {
+        if (active) setAiLoading(false);
+      });
+
     return () => {
       active = false;
     };
   }, [period]);
+
+  const handleRefreshAi = async () => {
+    setAiLoading(true);
+    try {
+      const res = await api.getAiBudgetAdvice(period, true);
+      setAiAdvice(res.advice);
+    } catch {
+      // Keep previous advice if refresh fails
+    } finally {
+      setAiLoading(false);
+    }
+  };
 
   const openReportPreview = async (type: 'monthly' | 'quarterly') => {
     setReportType(type);
@@ -135,6 +171,59 @@ export function InsightsScreen() {
                 <p className="font-body text-body-md text-dark-on-surface-variant">
                   Most spent: <strong className="text-dark-primary">{insights.mostSpentPocket.name}</strong> (
                   {formatInrFromPaise(insights.mostSpentPocket.spent)})
+                </p>
+              )}
+            </section>
+
+            {/* Brief Gemini 3.5 Flash Budget Insights & Suggestions */}
+            <section
+              aria-label="AI budget insights"
+              className="rounded-lg bg-gradient-to-br from-dark-surface-container-low to-dark-secondary-container/30 p-gutter-lg border border-dark-primary/40 flex flex-col gap-gutter-sm"
+            >
+              <div className="flex items-center justify-between gap-gutter-sm">
+                <div className="flex items-center gap-gutter-xs">
+                  <MaterialIcon name="auto_awesome" className="text-title-md text-dark-primary" />
+                  <h2 className="font-headline text-title-md text-dark-on-surface">
+                    AI Budget Brief
+                  </h2>
+                  <span className="px-2 py-0.5 rounded-full bg-dark-secondary-container text-dark-on-secondary-container font-label text-[10px] uppercase tracking-wide">
+                    {aiAdvice?.source === 'gemini' ? aiAdvice.model : 'Offline tips'}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  disabled={aiLoading}
+                  onClick={() => void handleRefreshAi()}
+                  aria-label="Refresh AI budgeting suggestions"
+                  className="p-1.5 rounded-full text-dark-on-surface-variant hover:bg-dark-surface-container hover:text-dark-primary disabled:opacity-50"
+                >
+                  <MaterialIcon name="refresh" className={`text-title-md ${aiLoading ? 'animate-spin' : ''}`} />
+                </button>
+              </div>
+
+              {aiLoading && !aiAdvice ? (
+                <p className="font-body text-body-md text-dark-on-surface-variant">
+                  Getting brief suggestions from Gemini 3.5 Flash…
+                </p>
+              ) : aiAdvice ? (
+                <>
+                  <p className="font-body text-body-md text-dark-on-surface text-pretty">
+                    {aiAdvice.summary}
+                  </p>
+                  <ul className="list-disc pl-5 flex flex-col gap-1 font-body text-label-md text-dark-on-surface-variant">
+                    {aiAdvice.suggestions.map((tip, i) => (
+                      <li key={i}>{tip}</li>
+                    ))}
+                  </ul>
+                  {aiAdvice.notice && (
+                    <p className="font-label text-[11px] text-dark-on-surface-variant/80">
+                      {aiAdvice.notice}
+                    </p>
+                  )}
+                </>
+              ) : (
+                <p className="font-body text-label-md text-dark-on-surface-variant">
+                  AI suggestions unavailable in weak network. Tap refresh when back online.
                 </p>
               )}
             </section>

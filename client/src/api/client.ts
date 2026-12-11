@@ -1,4 +1,5 @@
 import type {
+  AiBudgetAdvice,
   BudgetCycle,
   HomeData,
   InsightsPeriod,
@@ -11,6 +12,7 @@ import type {
   Transaction,
   UserProfile,
 } from '../types/pennyvise';
+import { hashPaymentPinOnClient } from '../utils/pinHash';
 
 export class ApiError extends Error {
   constructor(
@@ -154,17 +156,24 @@ export const api = {
     return request<SessionStatus>('/api/auth/logout', { method: 'POST' });
   },
 
-  login(input: { userId?: string; identifier?: string; paymentPin?: string }): Promise<{
+  async login(input: { userId?: string; identifier?: string; paymentPin?: string }): Promise<{
     authenticated: boolean;
     user: UserProfile;
   }> {
+    const paymentPinHash = input.paymentPin
+      ? await hashPaymentPinOnClient(input.paymentPin)
+      : undefined;
     return request('/api/auth/login', {
       method: 'POST',
-      body: JSON.stringify(input),
+      body: JSON.stringify({
+        userId: input.userId,
+        identifier: input.identifier,
+        paymentPinHash,
+      }),
     });
   },
 
-  registerAccount(input: {
+  async registerAccount(input: {
     fullName: string;
     phoneNumber: string;
     email: string;
@@ -175,9 +184,19 @@ export const api = {
     authenticated: boolean;
     user: UserProfile;
   }> {
+    const paymentPinHash = input.paymentPin
+      ? await hashPaymentPinOnClient(input.paymentPin)
+      : undefined;
     return request('/api/auth/register', {
       method: 'POST',
-      body: JSON.stringify(input),
+      body: JSON.stringify({
+        fullName: input.fullName,
+        phoneNumber: input.phoneNumber,
+        email: input.email,
+        upiHandle: input.upiHandle,
+        defaultCycle: input.defaultCycle,
+        paymentPinHash,
+      }),
     });
   },
 
@@ -237,7 +256,7 @@ export const api = {
     });
   },
 
-  executePayment(input: {
+  async executePayment(input: {
     pocketId: string;
     amountRupees: number;
     recipientName: string;
@@ -253,9 +272,19 @@ export const api = {
     overBudgetWarning: boolean;
     executionDisclaimer: string;
   }> {
+    const paymentPinHash = await hashPaymentPinOnClient(input.paymentPin);
     return request('/api/payments', {
       method: 'POST',
-      body: JSON.stringify(input),
+      body: JSON.stringify({
+        pocketId: input.pocketId,
+        amountRupees: input.amountRupees,
+        recipientName: input.recipientName,
+        recipientUpi: input.recipientUpi,
+        merchantCategory: input.merchantCategory,
+        paymentPinHash,
+        idempotencyKey: input.idempotencyKey,
+        note: input.note,
+      }),
     });
   },
 
@@ -265,15 +294,29 @@ export const api = {
     });
   },
 
-  setOrChangePaymentPin(input: { currentPin?: string; newPin: string }): Promise<{ user: UserProfile }> {
+  async setOrChangePaymentPin(input: {
+    currentPin?: string;
+    newPin: string;
+  }): Promise<{ user: UserProfile }> {
+    const currentPinHash = input.currentPin
+      ? await hashPaymentPinOnClient(input.currentPin)
+      : undefined;
+    const newPinHash = await hashPaymentPinOnClient(input.newPin);
     return request('/api/profile/payment-pin', {
       method: 'POST',
-      body: JSON.stringify(input),
+      body: JSON.stringify({ currentPinHash, newPinHash }),
     });
   },
 
   getInsights(period: InsightsPeriod): Promise<{ insights: InsightsReport }> {
     return request(`/api/insights?period=${encodeURIComponent(period)}`);
+  },
+
+  getAiBudgetAdvice(period: InsightsPeriod, refresh = false): Promise<{ advice: AiBudgetAdvice }> {
+    return request(
+      `/api/insights/ai?period=${encodeURIComponent(period)}${refresh ? '&refresh=true' : ''}`,
+      { timeoutMs: 14000 }
+    );
   },
 
   updateProfile(

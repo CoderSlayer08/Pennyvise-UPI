@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
-import type { DatabaseSync } from 'node:sqlite';
-import { hashPaymentPin, verifyPaymentPin } from '../domain/pin.js';
+import type { AppStore, UserRow } from '../db/store.js';
+import type { BudgetCycle } from '../domain/cycle.js';
+import { hashClientPinDigest, verifyClientPinDigest } from '../domain/pin.js';
 
 export interface UserProfileDto {
   id: string;
@@ -9,7 +10,7 @@ export interface UserProfileDto {
   email: string;
   upiHandle: string;
   bankLabel: string;
-  defaultCycle: 'weekly' | 'monthly';
+  defaultCycle: BudgetCycle;
   budgetAlertsEnabled: boolean;
   emailReportsEnabled: boolean;
   hasPaymentPin: boolean;
@@ -32,157 +33,114 @@ export interface SessionStatusDto {
   accounts: SessionAccountHint[];
 }
 
-interface RawUserRow {
-  id: string;
-  full_name: string;
-  phone_number: string;
-  email: string;
-  upi_handle: string;
-  bank_label: string;
-  default_cycle: 'weekly' | 'monthly';
-  budget_alerts_enabled: number;
-  email_reports_enabled: number;
-  payment_pin_hash: string | null;
-  payment_pin_salt: string | null;
-  payment_pin_updated_at: string | null;
-  session_active: number;
-  updated_at: string;
-}
-
 export class ProfileService {
-  constructor(private readonly db: DatabaseSync) {}
+  constructor(private readonly store: AppStore) {}
 
-  getActiveUser(): UserProfileDto {
-    const row =
-      (this.db
-        .prepare('SELECT * FROM users WHERE session_active = 1 LIMIT 1')
-        .get() as unknown as RawUserRow | undefined) ??
-      (this.db
-        .prepare('SELECT * FROM users ORDER BY updated_at DESC LIMIT 1')
-        .get() as unknown as RawUserRow | undefined);
+  async getActiveUser(): Promise<UserProfileDto> {
+    const row = await this.store.getActiveUser();
     if (!row) {
       throw new Error('No user profile found in database');
     }
     return this.mapUser(row);
   }
 
-  getUserById(userId: string): UserProfileDto {
-    const row = this.db
-      .prepare('SELECT * FROM users WHERE id = ?')
-      .get(userId) as unknown as RawUserRow | undefined;
+  async getUserById(userId: string): Promise<UserProfileDto> {
+    const row = await this.store.getUserById(userId);
     if (!row) {
       throw new Error('User not found');
     }
     return this.mapUser(row);
   }
 
-  updateProfile(
+  async updateProfile(
     userId: string,
     patch: Partial<{
       fullName: string;
       phoneNumber: string;
       email: string;
       upiHandle: string;
-      defaultCycle: 'weekly' | 'monthly';
+      defaultCycle: BudgetCycle;
       budgetAlertsEnabled: boolean;
       emailReportsEnabled: boolean;
     }>
-  ): UserProfileDto {
-    const existing = this.db
-      .prepare('SELECT * FROM users WHERE id = ?')
-      .get(userId) as unknown as RawUserRow | undefined;
+  ): Promise<UserProfileDto> {
+    const existing = await this.store.getUserById(userId);
     if (!existing) throw new Error('User not found');
 
-    const updatedAt = new Date().toISOString();
-    this.db
-      .prepare(`
-        UPDATE users
-        SET full_name = ?,
-            phone_number = ?,
-            email = ?,
-            upi_handle = ?,
-            default_cycle = ?,
-            budget_alerts_enabled = ?,
-            email_reports_enabled = ?,
-            updated_at = ?
-        WHERE id = ?
-      `)
-      .run(
-        patch.fullName?.trim() ?? existing.full_name,
-        patch.phoneNumber?.trim() ?? existing.phone_number,
-        patch.email?.trim() ?? existing.email,
-        patch.upiHandle?.trim() ?? existing.upi_handle,
-        patch.defaultCycle ?? existing.default_cycle,
+    const updated = await this.store.updateUserProfile(userId, {
+      full_name: patch.fullName?.trim() ?? existing.full_name,
+      phone_number: patch.phoneNumber?.trim() ?? existing.phone_number,
+      email: patch.email?.trim() ?? existing.email,
+      upi_handle: patch.upiHandle?.trim() ?? existing.upi_handle,
+      default_cycle: patch.defaultCycle ?? existing.default_cycle,
+      budget_alerts_enabled:
         patch.budgetAlertsEnabled !== undefined
-          ? Number(patch.budgetAlertsEnabled)
+          ? patch.budgetAlertsEnabled
           : existing.budget_alerts_enabled,
+      email_reports_enabled:
         patch.emailReportsEnabled !== undefined
-          ? Number(patch.emailReportsEnabled)
+          ? patch.emailReportsEnabled
           : existing.email_reports_enabled,
-        updatedAt,
-        userId
-      );
+      updated_at: new Date().toISOString(),
+    });
 
-    return this.getUserById(userId);
+    if (!updated) throw new Error('User not found after update');
+    return this.mapUser(updated);
   }
 
-  setOrChangePaymentPin(
+  async setOrChangePaymentPin(
     userId: string,
-    input: { currentPin?: string; newPin: string }
-  ): UserProfileDto {
-    const existing = this.db
-      .prepare('SELECT * FROM users WHERE id = ?')
-      .get(userId) as unknown as RawUserRow | undefined;
+    input: { currentPinHash?: string; newPinHash: string }
+  ): Promise<UserProfileDto> {
+    const existing = await this.store.getUserById(userId);
     if (!existing) throw new Error('User not found');
 
     if (existing.payment_pin_hash && existing.payment_pin_salt) {
-      if (!input.currentPin || !verifyPaymentPin(input.currentPin, existing.payment_pin_hash, existing.payment_pin_salt)) {
+      if (
+        !input.currentPinHash ||
+        !verifyClientPinDigest(
+          input.currentPinHash,
+          existing.payment_pin_hash,
+          existing.payment_pin_salt
+        )
+      ) {
         const err = new Error('Current payment PIN is incorrect');
         (err as Error & { statusCode?: number }).statusCode = 401;
         throw err;
       }
     }
 
-    const { hash, salt } = hashPaymentPin(input.newPin);
+    const { hash, salt } = hashClientPinDigest(input.newPinHash);
     const nowIso = new Date().toISOString();
-    this.db
-      .prepare(`
-        UPDATE users
-        SET payment_pin_hash = ?,
-            payment_pin_salt = ?,
-            payment_pin_updated_at = ?,
-            updated_at = ?
-        WHERE id = ?
-      `)
-      .run(hash, salt, nowIso, nowIso, userId);
-
-    return this.getUserById(userId);
+    const updated = await this.store.updateUserPin(userId, hash, salt, nowIso);
+    if (!updated) throw new Error('Failed to update PIN');
+    return this.mapUser(updated);
   }
 
-  verifyUserPaymentPin(userId: string, pin: string): { hasPin: boolean; valid: boolean } {
-    const existing = this.db
-      .prepare('SELECT payment_pin_hash, payment_pin_salt FROM users WHERE id = ?')
-      .get(userId) as { payment_pin_hash: string | null; payment_pin_salt: string | null } | undefined;
+  async verifyUserPaymentPin(
+    userId: string,
+    clientPinHash: string
+  ): Promise<{ hasPin: boolean; valid: boolean }> {
+    const existing = await this.store.getUserById(userId);
     if (!existing || !existing.payment_pin_hash || !existing.payment_pin_salt) {
       return { hasPin: false, valid: false };
     }
     return {
       hasPin: true,
-      valid: verifyPaymentPin(pin, existing.payment_pin_hash, existing.payment_pin_salt),
+      valid: verifyClientPinDigest(
+        clientPinHash,
+        existing.payment_pin_hash,
+        existing.payment_pin_salt
+      ),
     };
   }
 
-  isSessionActive(): boolean {
-    const row = this.db
-      .prepare('SELECT session_active FROM users WHERE session_active = 1 LIMIT 1')
-      .get() as { session_active?: number } | undefined;
-    return Boolean(row?.session_active);
+  async isSessionActive(): Promise<boolean> {
+    return this.store.isSessionActive();
   }
 
-  getSessionStatus(): SessionStatusDto {
-    const rows = this.db
-      .prepare('SELECT * FROM users ORDER BY session_active DESC, updated_at DESC')
-      .all() as unknown as RawUserRow[];
+  async getSessionStatus(): Promise<SessionStatusDto> {
+    const rows = await this.store.listAllUsers();
     if (rows.length === 0) {
       throw new Error('No user profile found in database');
     }
@@ -195,35 +153,34 @@ export class ProfileService {
     };
   }
 
-  logout(userId: string): SessionStatusDto {
-    const nowIso = new Date().toISOString();
-    this.db
-      .prepare('UPDATE users SET session_active = 0, updated_at = ? WHERE id = ? OR session_active = 1')
-      .run(nowIso, userId);
+  async logout(userId: string): Promise<SessionStatusDto> {
+    await this.store.logoutSession(userId, new Date().toISOString());
     return this.getSessionStatus();
   }
 
-  login(input: { userId?: string; identifier?: string; paymentPin?: string }): UserProfileDto {
-    let row: RawUserRow | undefined;
+  async login(input: {
+    userId?: string;
+    identifier?: string;
+    paymentPinHash?: string;
+  }): Promise<UserProfileDto> {
+    let row: UserRow | null = null;
 
     if (input.userId?.trim()) {
-      row = this.db
-        .prepare('SELECT * FROM users WHERE id = ?')
-        .get(input.userId.trim()) as unknown as RawUserRow | undefined;
+      row = await this.store.getUserById(input.userId.trim());
     } else if (input.identifier?.trim()) {
       const normalized = input.identifier.trim().toLowerCase();
       const normalizedPhone = normalized.replace(/\s+/g, '');
-      const allUsers = this.db.prepare('SELECT * FROM users').all() as unknown as RawUserRow[];
-      row = allUsers.find(
-        (u) =>
-          u.email.toLowerCase() === normalized ||
-          u.upi_handle.toLowerCase() === normalized ||
-          u.phone_number.toLowerCase().replace(/\s+/g, '') === normalizedPhone
-      );
+      const allUsers = await this.store.listAllUsers();
+      row =
+        allUsers.find(
+          (u) =>
+            u.email.toLowerCase() === normalized ||
+            u.upi_handle.toLowerCase() === normalized ||
+            u.phone_number.toLowerCase().replace(/\s+/g, '') === normalizedPhone
+        ) ?? null;
     } else {
-      row = this.db
-        .prepare('SELECT * FROM users ORDER BY updated_at DESC LIMIT 1')
-        .get() as unknown as RawUserRow | undefined;
+      const allUsers = await this.store.listAllUsers();
+      row = allUsers[0] ?? null;
     }
 
     if (!row) {
@@ -233,44 +190,43 @@ export class ProfileService {
     }
 
     if (row.payment_pin_hash && row.payment_pin_salt) {
-      if (!input.paymentPin || !verifyPaymentPin(input.paymentPin, row.payment_pin_hash, row.payment_pin_salt)) {
+      if (
+        !input.paymentPinHash ||
+        !verifyClientPinDigest(
+          input.paymentPinHash,
+          row.payment_pin_hash,
+          row.payment_pin_salt
+        )
+      ) {
         const err = new Error('Incorrect permanent payment PIN.');
         (err as Error & { statusCode?: number }).statusCode = 401;
         throw err;
       }
     }
 
-    const nowIso = new Date().toISOString();
-    this.db.exec('BEGIN IMMEDIATE');
-    try {
-      this.db.prepare('UPDATE users SET session_active = 0 WHERE session_active = 1').run();
-      this.db
-        .prepare('UPDATE users SET session_active = 1, updated_at = ? WHERE id = ?')
-        .run(nowIso, row.id);
-      this.db.exec('COMMIT');
-    } catch (err) {
-      this.db.exec('ROLLBACK');
-      throw err;
-    }
-    return this.getUserById(row.id);
+    const loggedIn = await this.store.loginUser(row.id, new Date().toISOString());
+    if (!loggedIn) throw new Error('Unable to restore user session');
+    return this.mapUser(loggedIn);
   }
 
-  registerAccount(input: {
+  async registerAccount(input: {
     fullName: string;
     phoneNumber: string;
     email: string;
     upiHandle?: string;
-    defaultCycle?: 'weekly' | 'monthly';
-    paymentPin?: string;
-  }): UserProfileDto {
+    defaultCycle?: BudgetCycle;
+    paymentPinHash?: string;
+  }): Promise<UserProfileDto> {
     const fullName = input.fullName.trim();
     const phoneNumber = input.phoneNumber.trim();
     const email = input.email.trim().toLowerCase();
     const defaultCycle = input.defaultCycle ?? 'monthly';
 
-    const allUsers = this.db.prepare('SELECT * FROM users').all() as unknown as RawUserRow[];
+    const allUsers = await this.store.listAllUsers();
     const normalizedPhone = phoneNumber.toLowerCase().replace(/\s+/g, '');
-    if (allUsers.some((u) => u.phone_number.toLowerCase().replace(/\s+/g, '') === normalizedPhone)) {
+    if (
+      allUsers.some((u) => u.phone_number.toLowerCase().replace(/\s+/g, '') === normalizedPhone)
+    ) {
       const err = new Error('An account with this phone number already exists. Sign in instead.');
       (err as Error & { statusCode?: number }).statusCode = 409;
       throw err;
@@ -306,82 +262,34 @@ export class ProfileService {
     let pinUpdatedAt: string | null = null;
     const nowIso = new Date().toISOString();
 
-    if (input.paymentPin) {
-      const hashed = hashPaymentPin(input.paymentPin);
+    if (input.paymentPinHash) {
+      const hashed = hashClientPinDigest(input.paymentPinHash);
       pinHash = hashed.hash;
       pinSalt = hashed.salt;
       pinUpdatedAt = nowIso;
     }
 
     const userId = `user-${crypto.randomUUID()}`;
-    this.db.exec('BEGIN IMMEDIATE');
-    try {
-      this.db.prepare('UPDATE users SET session_active = 0 WHERE session_active = 1').run();
-      this.db
-        .prepare(`
-          INSERT INTO users (
-            id, full_name, phone_number, email, upi_handle, bank_label,
-            default_cycle, budget_alerts_enabled, email_reports_enabled,
-            payment_pin_hash, payment_pin_salt, payment_pin_updated_at,
-            session_active, created_at, updated_at
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-        `)
-        .run(
-          userId,
-          fullName,
-          phoneNumber,
-          email,
-          upiHandle,
-          'UPI Sandbox Wallet',
-          defaultCycle,
-          1,
-          1,
-          pinHash,
-          pinSalt,
-          pinUpdatedAt,
-          1,
-          nowIso,
-          nowIso
-        );
+    const created = await this.store.registerUserWithPockets({
+      userId,
+      fullName,
+      phoneNumber,
+      email,
+      upiHandle,
+      defaultCycle,
+      pinHash,
+      pinSalt,
+      pinUpdatedAt,
+      pocketFoodId: `pocket-${crypto.randomUUID()}`,
+      pocketBillsId: `pocket-${crypto.randomUUID()}`,
+      nowIso,
+    });
 
-      const insertPocket = this.db.prepare(`
-        INSERT INTO pockets (
-          id, user_id, name, icon, color, cycle_type, budget_limit, is_archived, created_at, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, ?)
-      `);
-      insertPocket.run(
-        `pocket-${crypto.randomUUID()}`,
-        userId,
-        'Food',
-        'restaurant',
-        '#BDC2FF',
-        defaultCycle,
-        400000,
-        nowIso,
-        nowIso
-      );
-      insertPocket.run(
-        `pocket-${crypto.randomUUID()}`,
-        userId,
-        'Bills',
-        'receipt_long',
-        '#7B88FF',
-        defaultCycle,
-        200000,
-        nowIso,
-        nowIso
-      );
-
-      this.db.exec('COMMIT');
-    } catch (err) {
-      this.db.exec('ROLLBACK');
-      throw err;
-    }
-
-    return this.getUserById(userId);
+    if (!created) throw new Error('Failed to create account');
+    return this.mapUser(created);
   }
 
-  private mapHint(row: RawUserRow): SessionAccountHint {
+  private mapHint(row: UserRow): SessionAccountHint {
     return {
       id: row.id,
       fullName: row.full_name,
@@ -392,7 +300,7 @@ export class ProfileService {
     };
   }
 
-  private mapUser(row: RawUserRow): UserProfileDto {
+  private mapUser(row: UserRow): UserProfileDto {
     return {
       id: row.id,
       fullName: row.full_name,

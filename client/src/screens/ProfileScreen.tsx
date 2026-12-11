@@ -329,7 +329,7 @@ export function ProfileScreen({
         onClose={() => setPinModalOpen(false)}
         titleId="permanent-pin-title"
         title={user.hasPaymentPin ? 'Change Permanent Payment PIN' : 'Set Permanent Payment PIN'}
-        subtitle="Pennyvise UPI Sandbox App PIN (hashed with scrypt; never use your real bank UPI PIN)"
+        subtitle="Pennyvise UPI Sandbox App PIN (hashed in your browser before sending; never use your real bank UPI PIN)"
         variant="sheet"
       >
         <form

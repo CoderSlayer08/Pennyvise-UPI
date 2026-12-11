@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
-import type { DatabaseSync } from 'node:sqlite';
 import nodemailer from 'nodemailer';
 import { isSmtpConfigured, type AppEnv } from '../config/env.js';
+import type { AppStore } from '../db/store.js';
 import {
   buildRecommendations,
   buildReportEmailHtml,
@@ -32,19 +32,21 @@ export interface EmailReportRecord {
 
 export class ReportService {
   constructor(
-    private readonly db: DatabaseSync,
+    private readonly store: AppStore,
     private readonly env: AppEnv,
     private readonly insightsService: InsightsService,
     private readonly profileService: ProfileService
   ) {}
 
-  previewReport(
+  async previewReport(
     userId: string,
     reportType: 'monthly' | 'quarterly',
     now: Date = new Date()
-  ): Omit<EmailReportRecord, 'id' | 'sentAt' | 'createdAt'> {
-    const user = this.profileService.getUserById(userId);
-    const insights = this.insightsService.getInsights(userId, reportType, now);
+  ): Promise<Omit<EmailReportRecord, 'id' | 'sentAt' | 'createdAt'>> {
+    const [user, insights] = await Promise.all([
+      this.profileService.getUserById(userId),
+      this.insightsService.getInsights(userId, reportType, now),
+    ]);
     const chartSvg = buildSimplifiedChartSvg(insights);
     const recommendations = buildRecommendations(insights);
     const emailHtml = buildReportEmailHtml(user.fullName, reportType, insights, chartSvg, recommendations);
@@ -75,8 +77,10 @@ export class ReportService {
     reportType: 'monthly' | 'quarterly',
     now: Date = new Date()
   ): Promise<EmailReportRecord> {
-    const user = this.profileService.getUserById(userId);
-    const preview = this.previewReport(userId, reportType, now);
+    const [user, preview] = await Promise.all([
+      this.profileService.getUserById(userId),
+      this.previewReport(userId, reportType, now),
+    ]);
     const createdAt = new Date().toISOString();
 
     let deliveryStatus: EmailReportRecord['deliveryStatus'] = 'local_preview';
@@ -113,39 +117,22 @@ export class ReportService {
     }
 
     const id = crypto.randomUUID();
-    this.db
-      .prepare(`
-        INSERT INTO email_reports (
-          id, user_id, report_type, period_start, period_end, total_spent,
-          top_category, vulnerable_window, recommendations_json, chart_svg,
-          delivery_status, delivery_note, sent_at, created_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-        ON CONFLICT(user_id, report_type, period_start, period_end) DO UPDATE SET
-          total_spent = excluded.total_spent,
-          top_category = excluded.top_category,
-          vulnerable_window = excluded.vulnerable_window,
-          recommendations_json = excluded.recommendations_json,
-          chart_svg = excluded.chart_svg,
-          delivery_status = excluded.delivery_status,
-          delivery_note = excluded.delivery_note,
-          sent_at = excluded.sent_at
-      `)
-      .run(
-        id,
-        userId,
-        reportType,
-        preview.periodStart,
-        preview.periodEnd,
-        preview.totalSpent,
-        preview.topCategory,
-        preview.vulnerableWindow,
-        JSON.stringify(preview.recommendations),
-        preview.chartSvg,
-        deliveryStatus,
-        deliveryNote,
-        sentAt,
-        createdAt
-      );
+    await this.store.upsertEmailReport({
+      id,
+      userId,
+      reportType,
+      periodStart: preview.periodStart,
+      periodEnd: preview.periodEnd,
+      totalSpent: preview.totalSpent,
+      topCategory: preview.topCategory,
+      vulnerableWindow: preview.vulnerableWindow,
+      recommendationsJson: JSON.stringify(preview.recommendations),
+      chartSvg: preview.chartSvg,
+      deliveryStatus,
+      deliveryNote,
+      sentAt,
+      createdAt,
+    });
 
     return {
       ...preview,
@@ -157,7 +144,7 @@ export class ReportService {
     };
   }
 
-  listReportHistory(userId: string): Array<{
+  async listReportHistory(userId: string): Promise<Array<{
     id: string;
     reportType: 'monthly' | 'quarterly';
     periodStart: string;
@@ -170,24 +157,8 @@ export class ReportService {
     deliveryNote: string;
     sentAt: string | null;
     createdAt: string;
-  }> {
-    const rows = this.db
-      .prepare('SELECT * FROM email_reports WHERE user_id = ? ORDER BY created_at DESC LIMIT 12')
-      .all(userId) as Array<{
-      id: string;
-      report_type: 'monthly' | 'quarterly';
-      period_start: string;
-      period_end: string;
-      total_spent: number;
-      top_category: string | null;
-      vulnerable_window: string | null;
-      recommendations_json: string;
-      delivery_status: string;
-      delivery_note: string;
-      sent_at: string | null;
-      created_at: string;
-    }>;
-
+  }>> {
+    const rows = await this.store.listEmailReports(userId);
     return rows.map((r) => ({
       id: r.id,
       reportType: r.report_type,

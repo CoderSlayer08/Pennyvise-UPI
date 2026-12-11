@@ -2,13 +2,45 @@
   "name": "pennyvise-upi",
   "version": "1.0.0",
   "private": true,
+  "type": "module",
   "description": "Pennyvise UPI — FamPay-inspired virtual pocket UPI budgeting wallet (Sandbox/Demo)",
+  "engines": {
+    "node": ">=22.13.0"
+  },
   "scripts": {
     "dev:server": "npm --prefix server run dev",
     "dev:client": "npm --prefix client run dev",
-    "start": "npm --prefix server start",
-    "build": "npm --prefix server run build && npm --prefix client run build",
-    "typecheck": "npm --prefix server run typecheck && npm --prefix client run typecheck",
-    "test": "npm --prefix server test"
+    "start": "node server/dist/index.js",
+    "build": "tsc -p server/tsconfig.json && tsc -p client/tsconfig.json --noEmit && vite build client",
+    "typecheck": "tsc -p server/tsconfig.json --noEmit && tsc -p client/tsconfig.json --noEmit",
+    "test": "tsx --test server/tests/api.test.ts"
+  },
+  "dependencies": {
+    "@google/genai": "^3.9.0",
+    "@supabase/supabase-js": "^2.120.0",
+    "cors": "^2.8.5",
+    "express": "^5.1.0",
+    "jsqr": "^1.4.0",
+    "nodemailer": "^6.10.0",
+    "qrcode": "^1.5.4",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0",
+    "zod": "^3.24.2"
+  },
+  "devDependencies": {
+    "@types/cors": "^2.8.17",
+    "@types/express": "^5.0.1",
+    "@types/node": "^22.13.10",
+    "@types/nodemailer": "^6.4.17",
+    "@types/qrcode": "^1.5.5",
+    "@types/react": "^19.0.10",
+    "@types/react-dom": "^19.0.4",
+    "@vitejs/plugin-react": "^4.3.4",
+    "autoprefixer": "^10.4.20",
+    "postcss": "^8.4.49",
+    "tailwindcss": "^3.4.17",
+    "tsx": "^4.19.3",
+    "typescript": "^5.8.2",
+    "vite": "^6.2.0"
   }
 }

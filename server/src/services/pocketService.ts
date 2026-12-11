@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import type { DatabaseSync } from 'node:sqlite';
+import type { AppStore } from '../db/store.js';
 import { getActiveCycleWindow, type BudgetCycle } from '../domain/cycle.js';
 import type { TransactionRow } from '../domain/insights.js';
 
@@ -20,41 +20,29 @@ export interface PocketDto {
   updatedAt: string;
 }
 
-interface RawPocketRow {
-  id: string;
-  user_id: string;
-  name: string;
-  icon: string;
-  color: string;
-  cycle_type: BudgetCycle;
-  budget_limit: number;
-  is_archived: number;
-  created_at: string;
-  updated_at: string;
-}
-
 export class PocketService {
-  constructor(private readonly db: DatabaseSync) {}
+  constructor(private readonly store: AppStore) {}
 
-  listPockets(userId: string, now: Date = new Date()): PocketDto[] {
-    const rows = this.db
-      .prepare('SELECT * FROM pockets WHERE user_id = ? AND is_archived = 0 ORDER BY created_at ASC')
-      .all(userId) as unknown as RawPocketRow[];
-
-    const sumStmt = this.db.prepare(`
-      SELECT COALESCE(SUM(amount), 0) AS total
-      FROM transactions
-      WHERE pocket_id = ? AND status = 'success' AND spent_at >= ? AND spent_at <= ?
-    `);
+  async listPockets(userId: string, now: Date = new Date()): Promise<PocketDto[]> {
+    const [rows, allTx] = await Promise.all([
+      this.store.listActivePockets(userId),
+      this.store.listAllActiveTransactions(userId),
+    ]);
 
     return rows.map((row) => {
       const window = getActiveCycleWindow(row.cycle_type, now);
-      const sumRow = sumStmt.get(
-        row.id,
-        window.start.toISOString(),
-        window.end.toISOString()
-      ) as { total: number };
-      const spent = sumRow.total;
+      const startMs = window.start.getTime();
+      const endMs = window.end.getTime();
+
+      let spent = 0;
+      for (const tx of allTx) {
+        if (tx.pocket_id !== row.id) continue;
+        const spentMs = new Date(tx.spent_at).getTime();
+        if (spentMs >= startMs && spentMs <= endMs) {
+          spent += tx.amount;
+        }
+      }
+
       const remaining = row.budget_limit - spent;
       const percentLeft =
         row.budget_limit > 0
@@ -80,29 +68,22 @@ export class PocketService {
     });
   }
 
-  getPocketDetail(
+  async getPocketDetail(
     userId: string,
     pocketId: string,
     now: Date = new Date()
-  ): { pocket: PocketDto; transactions: TransactionRow[] } | null {
-    const pockets = this.listPockets(userId, now);
+  ): Promise<{ pocket: PocketDto; transactions: TransactionRow[] } | null> {
+    const [pockets, transactions] = await Promise.all([
+      this.listPockets(userId, now),
+      this.store.listPocketTransactions(userId, pocketId),
+    ]);
     const pocket = pockets.find((p) => p.id === pocketId);
     if (!pocket) return null;
-
-    const transactions = this.db
-      .prepare(`
-        SELECT t.*, p.name AS pocket_name, p.color AS pocket_color
-        FROM transactions t
-        JOIN pockets p ON p.id = t.pocket_id
-        WHERE t.user_id = ? AND t.pocket_id = ?
-        ORDER BY t.spent_at DESC, t.created_at DESC
-      `)
-      .all(userId, pocketId) as unknown as TransactionRow[];
 
     return { pocket, transactions };
   }
 
-  createPocket(
+  async createPocket(
     userId: string,
     input: {
       name: string;
@@ -111,23 +92,28 @@ export class PocketService {
       cycleType: BudgetCycle;
       budgetLimit: number;
     }
-  ): PocketDto {
+  ): Promise<PocketDto> {
     const id = `pocket-${crypto.randomUUID().slice(0, 8)}`;
     const nowIso = new Date().toISOString();
 
-    this.db
-      .prepare(`
-        INSERT INTO pockets (id, user_id, name, icon, color, cycle_type, budget_limit, is_archived, created_at, updated_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, ?)
-      `)
-      .run(id, userId, input.name.trim(), input.icon, input.color, input.cycleType, input.budgetLimit, nowIso, nowIso);
+    await this.store.createPocket({
+      id,
+      userId,
+      name: input.name.trim(),
+      icon: input.icon,
+      color: input.color,
+      cycleType: input.cycleType,
+      budgetLimit: input.budgetLimit,
+      nowIso,
+    });
 
-    const created = this.listPockets(userId).find((p) => p.id === id);
+    const pockets = await this.listPockets(userId);
+    const created = pockets.find((p) => p.id === id);
     if (!created) throw new Error('Failed to load created pocket');
     return created;
   }
 
-  updatePocket(
+  async updatePocket(
     userId: string,
     pocketId: string,
     patch: Partial<{
@@ -137,42 +123,24 @@ export class PocketService {
       cycleType: BudgetCycle;
       budgetLimit: number;
     }>
-  ): PocketDto | null {
-    const existing = this.db
-      .prepare('SELECT * FROM pockets WHERE id = ? AND user_id = ? AND is_archived = 0')
-      .get(pocketId, userId) as unknown as RawPocketRow | undefined;
+  ): Promise<PocketDto | null> {
+    const existing = await this.store.getActivePocket(userId, pocketId);
     if (!existing) return null;
 
-    const updatedAt = new Date().toISOString();
-    this.db
-      .prepare(`
-        UPDATE pockets
-        SET name = ?, icon = ?, color = ?, cycle_type = ?, budget_limit = ?, updated_at = ?
-        WHERE id = ? AND user_id = ?
-      `)
-      .run(
-        patch.name !== undefined ? patch.name.trim() : existing.name,
-        patch.icon ?? existing.icon,
-        patch.color ?? existing.color,
-        patch.cycleType ?? existing.cycle_type,
-        patch.budgetLimit ?? existing.budget_limit,
-        updatedAt,
-        pocketId,
-        userId
-      );
+    await this.store.updatePocket(userId, pocketId, {
+      name: patch.name !== undefined ? patch.name.trim() : existing.name,
+      icon: patch.icon ?? existing.icon,
+      color: patch.color ?? existing.color,
+      cycle_type: patch.cycleType ?? existing.cycle_type,
+      budget_limit: patch.budgetLimit ?? existing.budget_limit,
+      updated_at: new Date().toISOString(),
+    });
 
-    return this.listPockets(userId).find((p) => p.id === pocketId) ?? null;
+    const pockets = await this.listPockets(userId);
+    return pockets.find((p) => p.id === pocketId) ?? null;
   }
 
-  deletePocket(userId: string, pocketId: string): boolean {
-    const updatedAt = new Date().toISOString();
-    const res = this.db
-      .prepare(`
-        UPDATE pockets
-        SET is_archived = 1, updated_at = ?
-        WHERE id = ? AND user_id = ? AND is_archived = 0
-      `)
-      .run(updatedAt, pocketId, userId);
-    return Number(res.changes) > 0;
+  async deletePocket(userId: string, pocketId: string): Promise<boolean> {
+    return this.store.archivePocket(userId, pocketId, new Date().toISOString());
   }
 }

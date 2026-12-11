@@ -101,6 +101,16 @@ export interface InsightsReport {
   };
 }
 
+export interface AiBudgetAdvice {
+  source: 'gemini' | 'fallback';
+  model: string;
+  summary: string;
+  suggestions: string[];
+  generatedAt: string;
+  cached: boolean;
+  notice?: string;
+}
+
 export interface ReportPreview {
   reportType: 'monthly' | 'quarterly';
   periodLabel: string;

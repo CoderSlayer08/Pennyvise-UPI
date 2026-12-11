@@ -79,8 +79,8 @@ export function DeviceLockAuthModal({
               Pennyvise UPI Sandbox App PIN
             </strong>
             {hasPaymentPin
-              ? 'Enter your permanent Sandbox App PIN (hashed on server; never your real bank UPI PIN).'
-              : 'Create a permanent 4- or 6-digit Sandbox App PIN for Pennyvise UPI. Do not use your real bank UPI PIN.'}
+              ? 'Enter your permanent Sandbox App PIN (hashed on your device before sending; never your real bank UPI PIN).'
+              : 'Create a permanent 4- or 6-digit Sandbox App PIN for Pennyvise UPI (hashed on your device; do not use your real bank UPI PIN).'}
           </div>
         </div>
 

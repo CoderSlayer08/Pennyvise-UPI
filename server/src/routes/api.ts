@@ -5,6 +5,7 @@ import type { PaymentService } from '../services/paymentService.js';
 import type { ProfileService } from '../services/profileService.js';
 import type { InsightsService } from '../services/insightsService.js';
 import type { ReportService } from '../services/reportService.js';
+import type { GeminiAdvisorService } from '../services/geminiAdvisorService.js';
 
 export interface ApiServices {
   pocketService: PocketService;
@@ -12,7 +13,9 @@ export interface ApiServices {
   profileService: ProfileService;
   insightsService: InsightsService;
   reportService: ReportService;
+  geminiAdvisorService: GeminiAdvisorService;
   paymentMode: 'sandbox';
+  databaseBackend: 'sqlite' | 'supabase';
 }
 
 const createPocketSchema = z.object({
@@ -49,20 +52,30 @@ const paymentSchema = z.object({
   merchantCategory: z
     .enum(['food', 'rent', 'bills', 'online_shopping', 'travel', 'other'])
     .default('other'),
-  paymentPin: z.string().regex(/^(\d{4}|\d{6})$/, 'Enter your 4 or 6 digit payment PIN'),
+  paymentPinHash: z
+    .string()
+    .regex(/^[0-9a-f]{64}$/, 'Payment PIN must be hashed on the frontend before sending'),
   idempotencyKey: z.string().trim().min(8).max(128),
   note: z.string().trim().max(120).optional(),
 });
 
 const paymentPinSchema = z.object({
-  currentPin: z.string().regex(/^(\d{4}|\d{6})$/, 'Current PIN must be 4 or 6 digits').optional(),
-  newPin: z.string().regex(/^(\d{4}|\d{6})$/, 'New PIN must be 4 or 6 digits'),
+  currentPinHash: z
+    .string()
+    .regex(/^[0-9a-f]{64}$/, 'Current PIN hash is invalid')
+    .optional(),
+  newPinHash: z
+    .string()
+    .regex(/^[0-9a-f]{64}$/, 'Payment PIN must be hashed on the frontend before sending'),
 });
 
 const loginSchema = z.object({
   userId: z.string().trim().min(1).max(80).optional(),
   identifier: z.string().trim().max(120).optional(),
-  paymentPin: z.string().regex(/^(\d{4}|\d{6})$/, 'PIN must be 4 or 6 digits').optional(),
+  paymentPinHash: z
+    .string()
+    .regex(/^[0-9a-f]{64}$/, 'Payment PIN must be hashed on the frontend before sending')
+    .optional(),
 });
 
 const registerSchema = z.object({
@@ -76,9 +89,9 @@ const registerSchema = z.object({
     .refine((v) => v === '' || v.includes('@'), 'UPI ID must include @ (e.g., name@okpennyvise)')
     .optional(),
   defaultCycle: z.enum(['weekly', 'monthly']).default('monthly'),
-  paymentPin: z
+  paymentPinHash: z
     .string()
-    .regex(/^(\d{4}|\d{6})$/, 'Payment PIN must be 4 or 6 digits')
+    .regex(/^[0-9a-f]{64}$/, 'Payment PIN must be hashed on the frontend before sending')
     .optional(),
 });
 
@@ -100,27 +113,32 @@ export function createApiRouter(services: ApiServices): Router {
   const router = Router();
 
   router.get('/health', (_req: Request, res: Response) => {
-    res.json({ status: 'ok', paymentMode: services.paymentMode });
+    res.json({
+      status: 'ok',
+      paymentMode: services.paymentMode,
+      database: services.databaseBackend,
+    });
   });
 
-  router.get('/auth/status', (_req: Request, res: Response) => {
-    res.json(services.profileService.getSessionStatus());
-  });
-
-  router.post('/auth/logout', (_req: Request, res: Response) => {
-    const user = services.profileService.getActiveUser();
-    const status = services.profileService.logout(user.id);
+  router.get('/auth/status', async (_req: Request, res: Response) => {
+    const status = await services.profileService.getSessionStatus();
     res.json(status);
   });
 
-  router.post('/auth/login', (req: Request, res: Response) => {
+  router.post('/auth/logout', async (_req: Request, res: Response) => {
+    const user = await services.profileService.getActiveUser();
+    const status = await services.profileService.logout(user.id);
+    res.json(status);
+  });
+
+  router.post('/auth/login', async (req: Request, res: Response) => {
     const parsed = loginSchema.safeParse(req.body ?? {});
     if (!parsed.success) {
       res.status(400).json({ error: 'Invalid sign-in details', details: parsed.error.flatten() });
       return;
     }
     try {
-      const user = services.profileService.login(parsed.data);
+      const user = await services.profileService.login(parsed.data);
       res.json({ authenticated: true, user });
     } catch (err) {
       const code = (err as { statusCode?: number }).statusCode ?? 401;
@@ -128,14 +146,16 @@ export function createApiRouter(services: ApiServices): Router {
     }
   });
 
-  router.post('/auth/register', (req: Request, res: Response) => {
+  router.post('/auth/register', async (req: Request, res: Response) => {
     const parsed = registerSchema.safeParse(req.body ?? {});
     if (!parsed.success) {
-      res.status(400).json({ error: 'Invalid account registration details', details: parsed.error.flatten() });
+      res
+        .status(400)
+        .json({ error: 'Invalid account registration details', details: parsed.error.flatten() });
       return;
     }
     try {
-      const user = services.profileService.registerAccount(parsed.data);
+      const user = await services.profileService.registerAccount(parsed.data);
       res.status(201).json({ authenticated: true, user });
     } catch (err) {
       const code = (err as { statusCode?: number }).statusCode ?? 400;
@@ -143,12 +163,13 @@ export function createApiRouter(services: ApiServices): Router {
     }
   });
 
-  router.use((req: Request, res: Response, next) => {
+  router.use(async (req: Request, res: Response, next) => {
     if (req.path === '/health' || req.path.startsWith('/auth/')) {
       next();
       return;
     }
-    if (!services.profileService.isSessionActive()) {
+    const active = await services.profileService.isSessionActive();
+    if (!active) {
       res.status(401).json({
         error: 'Session logged out. Please sign in to continue.',
         code: 'LOGGED_OUT',
@@ -158,10 +179,12 @@ export function createApiRouter(services: ApiServices): Router {
     next();
   });
 
-  router.get('/home', (_req: Request, res: Response) => {
-    const user = services.profileService.getActiveUser();
-    const pockets = services.pocketService.listPockets(user.id);
-    const recentTransactions = services.paymentService.listRecentTransactions(user.id, 10);
+  router.get('/home', async (_req: Request, res: Response) => {
+    const user = await services.profileService.getActiveUser();
+    const [pockets, recentTransactions] = await Promise.all([
+      services.pocketService.listPockets(user.id),
+      services.paymentService.listRecentTransactions(user.id, 10),
+    ]);
 
     const combinedPocketBalance = pockets.reduce((sum, p) => sum + p.remaining, 0);
     const totalAllocatedLimit = pockets.reduce((sum, p) => sum + p.budgetLimit, 0);
@@ -179,54 +202,56 @@ export function createApiRouter(services: ApiServices): Router {
     });
   });
 
-  router.get('/profile', (_req: Request, res: Response) => {
-    const user = services.profileService.getActiveUser();
+  router.get('/profile', async (_req: Request, res: Response) => {
+    const user = await services.profileService.getActiveUser();
     res.json({ user });
   });
 
-  router.put('/profile', (req: Request, res: Response) => {
+  router.put('/profile', async (req: Request, res: Response) => {
     const parsed = updateProfileSchema.safeParse(req.body);
     if (!parsed.success) {
       res.status(400).json({ error: 'Invalid profile fields', details: parsed.error.flatten() });
       return;
     }
-    const active = services.profileService.getActiveUser();
-    const updated = services.profileService.updateProfile(active.id, parsed.data);
+    const active = await services.profileService.getActiveUser();
+    const updated = await services.profileService.updateProfile(active.id, parsed.data);
     res.json({ user: updated });
   });
 
-  router.post('/profile/payment-pin', (req: Request, res: Response) => {
+  router.post('/profile/payment-pin', async (req: Request, res: Response) => {
     const parsed = paymentPinSchema.safeParse(req.body);
     if (!parsed.success) {
       res.status(400).json({ error: 'PIN must be 4 or 6 digits', details: parsed.error.flatten() });
       return;
     }
-    const active = services.profileService.getActiveUser();
+    const active = await services.profileService.getActiveUser();
     try {
-      const updated = services.profileService.setOrChangePaymentPin(active.id, parsed.data);
+      const updated = await services.profileService.setOrChangePaymentPin(active.id, parsed.data);
       res.json({ user: updated });
     } catch (err) {
       const code = (err as { statusCode?: number }).statusCode ?? 400;
-      res.status(code).json({ error: err instanceof Error ? err.message : 'Unable to save payment PIN' });
+      res
+        .status(code)
+        .json({ error: err instanceof Error ? err.message : 'Unable to save payment PIN' });
     }
   });
 
-  router.get('/pockets', (_req: Request, res: Response) => {
-    const user = services.profileService.getActiveUser();
-    const pockets = services.pocketService.listPockets(user.id);
+  router.get('/pockets', async (_req: Request, res: Response) => {
+    const user = await services.profileService.getActiveUser();
+    const pockets = await services.pocketService.listPockets(user.id);
     const combinedPocketBalance = pockets.reduce((sum, p) => sum + p.remaining, 0);
     const totalAllocatedLimit = pockets.reduce((sum, p) => sum + p.budgetLimit, 0);
     res.json({ pockets, combinedPocketBalance, totalAllocatedLimit });
   });
 
-  router.post('/pockets', (req: Request, res: Response) => {
+  router.post('/pockets', async (req: Request, res: Response) => {
     const parsed = createPocketSchema.safeParse(req.body);
     if (!parsed.success) {
       res.status(400).json({ error: 'Invalid pocket input', details: parsed.error.flatten() });
       return;
     }
-    const user = services.profileService.getActiveUser();
-    const pocket = services.pocketService.createPocket(user.id, {
+    const user = await services.profileService.getActiveUser();
+    const pocket = await services.pocketService.createPocket(user.id, {
       name: parsed.data.name,
       icon: parsed.data.icon,
       color: parsed.data.color,
@@ -236,9 +261,9 @@ export function createApiRouter(services: ApiServices): Router {
     res.status(201).json({ pocket });
   });
 
-  router.get('/pockets/:id', (req: Request, res: Response) => {
-    const user = services.profileService.getActiveUser();
-    const detail = services.pocketService.getPocketDetail(user.id, String(req.params.id));
+  router.get('/pockets/:id', async (req: Request, res: Response) => {
+    const user = await services.profileService.getActiveUser();
+    const detail = await services.pocketService.getPocketDetail(user.id, String(req.params.id));
     if (!detail) {
       res.status(404).json({ error: 'Pocket not found' });
       return;
@@ -246,14 +271,14 @@ export function createApiRouter(services: ApiServices): Router {
     res.json(detail);
   });
 
-  router.patch('/pockets/:id', (req: Request, res: Response) => {
+  router.patch('/pockets/:id', async (req: Request, res: Response) => {
     const parsed = updatePocketSchema.safeParse(req.body);
     if (!parsed.success) {
       res.status(400).json({ error: 'Invalid pocket update', details: parsed.error.flatten() });
       return;
     }
-    const user = services.profileService.getActiveUser();
-    const updated = services.pocketService.updatePocket(user.id, String(req.params.id), {
+    const user = await services.profileService.getActiveUser();
+    const updated = await services.pocketService.updatePocket(user.id, String(req.params.id), {
       name: parsed.data.name,
       icon: parsed.data.icon,
       color: parsed.data.color,
@@ -270,9 +295,9 @@ export function createApiRouter(services: ApiServices): Router {
     res.json({ pocket: updated });
   });
 
-  router.delete('/pockets/:id', (req: Request, res: Response) => {
-    const user = services.profileService.getActiveUser();
-    const deleted = services.pocketService.deletePocket(user.id, String(req.params.id));
+  router.delete('/pockets/:id', async (req: Request, res: Response) => {
+    const user = await services.profileService.getActiveUser();
+    const deleted = await services.pocketService.deletePocket(user.id, String(req.params.id));
     if (!deleted) {
       res.status(404).json({ error: 'Pocket not found' });
       return;
@@ -280,15 +305,15 @@ export function createApiRouter(services: ApiServices): Router {
     res.json({ deleted: true, pocketId: String(req.params.id) });
   });
 
-  router.post('/pockets/:id/external-transactions', (req: Request, res: Response) => {
+  router.post('/pockets/:id/external-transactions', async (req: Request, res: Response) => {
     const parsed = externalExpenseSchema.safeParse(req.body);
     if (!parsed.success) {
       res.status(400).json({ error: 'Invalid expense entry', details: parsed.error.flatten() });
       return;
     }
-    const user = services.profileService.getActiveUser();
+    const user = await services.profileService.getActiveUser();
     try {
-      const result = services.paymentService.logExternalExpense({
+      const result = await services.paymentService.logExternalExpense({
         userId: user.id,
         pocketId: String(req.params.id),
         amount: toPaise(parsed.data.amountRupees),
@@ -303,22 +328,22 @@ export function createApiRouter(services: ApiServices): Router {
     }
   });
 
-  router.post('/payments', (req: Request, res: Response) => {
+  router.post('/payments', async (req: Request, res: Response) => {
     const parsed = paymentSchema.safeParse(req.body);
     if (!parsed.success) {
       res.status(400).json({ error: 'Invalid payment request', details: parsed.error.flatten() });
       return;
     }
-    const user = services.profileService.getActiveUser();
+    const user = await services.profileService.getActiveUser();
     try {
-      const result = services.paymentService.executeSandboxPayment({
+      const result = await services.paymentService.executeSandboxPayment({
         userId: user.id,
         pocketId: parsed.data.pocketId,
         amount: toPaise(parsed.data.amountRupees),
         recipientName: parsed.data.recipientName,
         recipientUpi: parsed.data.recipientUpi,
         merchantCategory: parsed.data.merchantCategory,
-        paymentPin: parsed.data.paymentPin,
+        paymentPinHash: parsed.data.paymentPinHash,
         idempotencyKey: parsed.data.idempotencyKey,
         note: parsed.data.note,
       });
@@ -333,30 +358,45 @@ export function createApiRouter(services: ApiServices): Router {
     }
   });
 
-  router.get('/insights', (req: Request, res: Response) => {
+  router.get('/insights', async (req: Request, res: Response) => {
     const rawPeriod = String(req.query.period ?? 'monthly');
     const period =
       rawPeriod === 'weekly' || rawPeriod === 'monthly' || rawPeriod === 'quarterly'
         ? rawPeriod
         : 'monthly';
-    const user = services.profileService.getActiveUser();
-    const report = services.insightsService.getInsights(user.id, period);
+    const user = await services.profileService.getActiveUser();
+    const report = await services.insightsService.getInsights(user.id, period);
     res.json({ insights: report });
   });
 
-  router.get('/reports/preview', (req: Request, res: Response) => {
+  router.get('/insights/ai', async (req: Request, res: Response) => {
+    const rawPeriod = String(req.query.period ?? 'monthly');
+    const period =
+      rawPeriod === 'weekly' || rawPeriod === 'monthly' || rawPeriod === 'quarterly'
+        ? rawPeriod
+        : 'monthly';
+    const refresh = req.query.refresh === 'true';
+    const user = await services.profileService.getActiveUser();
+    const report = await services.insightsService.getInsights(user.id, period);
+    const advice = await services.geminiAdvisorService.getBudgetAdvice(user.id, report, refresh);
+    res.json({ advice });
+  });
+
+  router.get('/reports/preview', async (req: Request, res: Response) => {
     const rawType = String(req.query.type ?? 'monthly');
     const reportType = rawType === 'quarterly' ? 'quarterly' : 'monthly';
-    const user = services.profileService.getActiveUser();
-    const preview = services.reportService.previewReport(user.id, reportType);
-    const history = services.reportService.listReportHistory(user.id);
+    const user = await services.profileService.getActiveUser();
+    const [preview, history] = await Promise.all([
+      services.reportService.previewReport(user.id, reportType),
+      services.reportService.listReportHistory(user.id),
+    ]);
     res.json({ preview, history });
   });
 
   router.post('/reports/send', async (req: Request, res: Response) => {
     const rawType = String(req.body?.type ?? 'monthly');
     const reportType = rawType === 'quarterly' ? 'quarterly' : 'monthly';
-    const user = services.profileService.getActiveUser();
+    const user = await services.profileService.getActiveUser();
     const record = await services.reportService.sendOrSaveReport(user.id, reportType);
     res.status(201).json({ report: record });
   });

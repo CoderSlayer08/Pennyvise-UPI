@@ -1,21 +1,42 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
+import type { AppEnv } from '../src/config/env.js';
+import type { GeminiAdviceGenerator } from '../src/services/geminiAdvisorService.js';
 import { createApp } from '../src/app.js';
 
-async function startTestServer() {
-  const ctx = createApp({ databasePath: ':memory:', reportSchedulerEnabled: false });
+function clientHashPin(pin: string): string {
+  return crypto
+    .pbkdf2Sync(
+      `pennyvise-upi:sandbox-pin:v1:${pin}`,
+      'pennyvise-upi-client-salt-v1',
+      100_000,
+      32,
+      'sha256'
+    )
+    .toString('hex');
+}
+
+async function startTestServer(
+  envOverrides?: Partial<AppEnv>,
+  geminiGenerator?: GeminiAdviceGenerator
+) {
+  const ctx = createApp(
+    { databasePath: ':memory:', reportSchedulerEnabled: false, ...envOverrides },
+    geminiGenerator ? { geminiGenerator } : undefined
+  );
   const server = http.createServer(ctx.app);
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   const addr = server.address() as AddressInfo;
   const baseUrl = `http://127.0.0.1:${addr.port}/api`;
   return {
     baseUrl,
-    db: ctx.db,
+    db: ctx.db!,
     close: async () => {
       await new Promise<void>((resolve, reject) => server.close((e) => (e ? reject(e) : resolve())));
-      ctx.db.close();
+      ctx.store.close();
     },
   };
 }
@@ -138,19 +159,26 @@ test('REQ-012/013/018: Permanent payment PIN setup/verification, atomic sandbox 
       note: 'Movie tickets',
     };
 
+    // Server must reject raw plaintext PINs that were not hashed on frontend
+    const rejectedPlain = await jsonReq<{ error: string }>(`${srv.baseUrl}/profile/payment-pin`, {
+      method: 'POST',
+      body: JSON.stringify({ newPin: '2580' }),
+    });
+    assert.equal(rejectedPlain.status, 400);
+
     // Paying before setting permanent PIN must fail cleanly
     const noPinRes = await jsonReq<{ error: string }>(`${srv.baseUrl}/payments`, {
       method: 'POST',
-      body: JSON.stringify({ ...basePayload, paymentPin: '2580' }),
+      body: JSON.stringify({ ...basePayload, paymentPinHash: clientHashPin('2580') }),
     });
     assert.equal(noPinRes.status, 400);
 
-    // Set permanent Sandbox payment PIN
+    // Set permanent Sandbox payment PIN using frontend-hashed digest
     const pinSetup = await jsonReq<{ user: { hasPaymentPin: boolean; payment_pin_hash?: string } }>(
       `${srv.baseUrl}/profile/payment-pin`,
       {
         method: 'POST',
-        body: JSON.stringify({ newPin: '2580' }),
+        body: JSON.stringify({ newPinHash: clientHashPin('2580') }),
       }
     );
     assert.equal(pinSetup.status, 200);
@@ -160,7 +188,7 @@ test('REQ-012/013/018: Permanent payment PIN setup/verification, atomic sandbox 
     // Wrong PIN must return 401 and NOT deduct
     const wrongPin = await jsonReq<{ error: string }>(`${srv.baseUrl}/payments`, {
       method: 'POST',
-      body: JSON.stringify({ ...basePayload, paymentPin: '0000' }),
+      body: JSON.stringify({ ...basePayload, paymentPinHash: clientHashPin('0000') }),
     });
     assert.equal(wrongPin.status, 401);
 
@@ -173,7 +201,7 @@ test('REQ-012/013/018: Permanent payment PIN setup/verification, atomic sandbox 
       executionDisclaimer: string;
     }>(`${srv.baseUrl}/payments`, {
       method: 'POST',
-      body: JSON.stringify({ ...basePayload, paymentPin: '2580' }),
+      body: JSON.stringify({ ...basePayload, paymentPinHash: clientHashPin('2580') }),
     });
 
     assert.equal(first.status, 201);
@@ -189,7 +217,7 @@ test('REQ-012/013/018: Permanent payment PIN setup/verification, atomic sandbox 
       pocket: { remaining: number };
     }>(`${srv.baseUrl}/payments`, {
       method: 'POST',
-      body: JSON.stringify({ ...basePayload, paymentPin: '2580' }),
+      body: JSON.stringify({ ...basePayload, paymentPinHash: clientHashPin('2580') }),
     });
 
     assert.equal(retry.status, 200);
@@ -199,13 +227,19 @@ test('REQ-012/013/018: Permanent payment PIN setup/verification, atomic sandbox 
     // Change permanent PIN requires verifying current PIN first
     const badChange = await jsonReq<{ error: string }>(`${srv.baseUrl}/profile/payment-pin`, {
       method: 'POST',
-      body: JSON.stringify({ currentPin: '9999', newPin: '1470' }),
+      body: JSON.stringify({
+        currentPinHash: clientHashPin('9999'),
+        newPinHash: clientHashPin('1470'),
+      }),
     });
     assert.equal(badChange.status, 401);
 
     const goodChange = await jsonReq<{ user: { hasPaymentPin: boolean } }>(`${srv.baseUrl}/profile/payment-pin`, {
       method: 'POST',
-      body: JSON.stringify({ currentPin: '2580', newPin: '1470' }),
+      body: JSON.stringify({
+        currentPinHash: clientHashPin('2580'),
+        newPinHash: clientHashPin('1470'),
+      }),
     });
     assert.equal(goodChange.status, 200);
     assert.equal(goodChange.data.user.hasPaymentPin, true);
@@ -217,6 +251,7 @@ test('REQ-012/013/018: Permanent payment PIN setup/verification, atomic sandbox 
     assert.equal(colNames.includes('password'), false);
     const dbRow = srv.db.prepare('SELECT payment_pin_hash FROM users LIMIT 1').get() as { payment_pin_hash: string };
     assert.notEqual(dbRow.payment_pin_hash, '1470');
+    assert.notEqual(dbRow.payment_pin_hash, clientHashPin('1470'));
     assert.equal(dbRow.payment_pin_hash.length, 128);
   } finally {
     await srv.close();
@@ -305,7 +340,7 @@ test('Session logout blocks protected endpoints and login restores session with 
     // Configure a permanent payment PIN first
     const pinSetup = await jsonReq<{ user: { hasPaymentPin: boolean } }>(`${srv.baseUrl}/profile/payment-pin`, {
       method: 'POST',
-      body: JSON.stringify({ newPin: '4321' }),
+      body: JSON.stringify({ newPinHash: clientHashPin('4321') }),
     });
     assert.equal(pinSetup.status, 200);
     assert.equal(pinSetup.data.user.hasPaymentPin, true);
@@ -332,13 +367,19 @@ test('Session logout blocks protected endpoints and login restores session with 
     // Wrong PIN or wrong identifier is rejected
     const badPinLogin = await jsonReq<{ error: string }>(`${srv.baseUrl}/auth/login`, {
       method: 'POST',
-      body: JSON.stringify({ identifier: 'aarav.sharma@okpennyvise', paymentPin: '9999' }),
+      body: JSON.stringify({
+        identifier: 'aarav.sharma@okpennyvise',
+        paymentPinHash: clientHashPin('9999'),
+      }),
     });
     assert.equal(badPinLogin.status, 401);
 
     const badIdLogin = await jsonReq<{ error: string }>(`${srv.baseUrl}/auth/login`, {
       method: 'POST',
-      body: JSON.stringify({ identifier: 'wrong@okpennyvise', paymentPin: '4321' }),
+      body: JSON.stringify({
+        identifier: 'wrong@okpennyvise',
+        paymentPinHash: clientHashPin('4321'),
+      }),
     });
     assert.equal(badIdLogin.status, 401);
 
@@ -347,7 +388,10 @@ test('Session logout blocks protected endpoints and login restores session with 
       `${srv.baseUrl}/auth/login`,
       {
         method: 'POST',
-        body: JSON.stringify({ identifier: 'aarav.sharma@okpennyvise', paymentPin: '4321' }),
+        body: JSON.stringify({
+          identifier: 'aarav.sharma@okpennyvise',
+          paymentPinHash: clientHashPin('4321'),
+        }),
       }
     );
     assert.equal(goodLogin.status, 200);
@@ -370,7 +414,7 @@ test('Session logout blocks protected endpoints and login restores session with 
         phoneNumber: '+91 98111 22334',
         email: 'priya@pennyvise.demo',
         defaultCycle: 'weekly',
-        paymentPin: '7890',
+        paymentPinHash: clientHashPin('7890'),
       }),
     });
     assert.equal(created.status, 201);
@@ -413,12 +457,75 @@ test('Session logout blocks protected endpoints and login restores session with 
       `${srv.baseUrl}/auth/login`,
       {
         method: 'POST',
-        body: JSON.stringify({ identifier: 'aarav.sharma@okpennyvise', paymentPin: '4321' }),
+        body: JSON.stringify({
+          identifier: 'aarav.sharma@okpennyvise',
+          paymentPinHash: clientHashPin('4321'),
+        }),
       }
     );
     assert.equal(switchBack.status, 200);
     assert.equal(switchBack.data.user.fullName, 'Aarav Sharma');
   } finally {
     await srv.close();
+  }
+});
+
+test('Gemini AI budgeting insights endpoint uses gemini-3.5-flash with caching and honest offline fallback', async () => {
+  // 1. When GEMINI_API_KEY is missing, returns honest offline fallback
+  const unconfigured = await startTestServer({ geminiApiKey: '' });
+  try {
+    const res = await jsonReq<{
+      advice: { source: string; model: string; summary: string; suggestions: string[]; notice?: string };
+    }>(`${unconfigured.baseUrl}/insights/ai?period=monthly`);
+    assert.equal(res.status, 200);
+    assert.equal(res.data.advice.source, 'fallback');
+    assert.ok(res.data.advice.summary.length > 0);
+    assert.ok(res.data.advice.suggestions.length >= 1);
+    assert.match(res.data.advice.notice ?? '', /GEMINI_API_KEY/i);
+  } finally {
+    await unconfigured.close();
+  }
+
+  // 2. When Gemini generator succeeds, returns brief Gemini response and caches repeated unchanged calls
+  let callCount = 0;
+  const withGemini = await startTestServer(
+    { geminiApiKey: 'test-key', geminiModel: 'gemini-3.5-flash' },
+    async (insights, model) => {
+      callCount += 1;
+      assert.equal(model, 'gemini-3.5-flash');
+      assert.ok(insights.totalSpent > 0);
+      return {
+        summary: 'Food took 57% of your monthly spend, mostly after 9 PM.',
+        suggestions: ['Cap late-night food orders at ₹500/week.', 'Keep Rent pocket untouched until due date.'],
+      };
+    }
+  );
+
+  try {
+    const first = await jsonReq<{
+      advice: { source: string; model: string; summary: string; suggestions: string[]; cached: boolean };
+    }>(`${withGemini.baseUrl}/insights/ai?period=monthly`);
+    assert.equal(first.status, 200);
+    assert.equal(first.data.advice.source, 'gemini');
+    assert.equal(first.data.advice.model, 'gemini-3.5-flash');
+    assert.equal(first.data.advice.cached, false);
+    assert.equal(first.data.advice.suggestions.length, 2);
+    assert.equal(callCount, 1);
+
+    const second = await jsonReq<{ advice: { cached: boolean } }>(
+      `${withGemini.baseUrl}/insights/ai?period=monthly`
+    );
+    assert.equal(second.status, 200);
+    assert.equal(second.data.advice.cached, true);
+    assert.equal(callCount, 1);
+
+    const refreshed = await jsonReq<{ advice: { cached: boolean } }>(
+      `${withGemini.baseUrl}/insights/ai?period=monthly&refresh=true`
+    );
+    assert.equal(refreshed.status, 200);
+    assert.equal(refreshed.data.advice.cached, false);
+    assert.equal(callCount, 2);
+  } finally {
+    await withGemini.close();
   }
 });
